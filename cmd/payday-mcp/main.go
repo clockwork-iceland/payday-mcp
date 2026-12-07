@@ -27,7 +27,7 @@ const usage = `payday-mcp: an MCP server for Payday.is
 Usage:
   payday-mcp                 run the MCP server on stdio (what your AI client starts)
   payday-mcp setup [--test]  save and check Payday API credentials, then add the
-                             server to Claude Code, Claude Desktop and Codex
+                             server to Claude Code, Claude Desktop, Codex and Hermes
   payday-mcp register        (re)add the server to those apps without new credentials
   payday-mcp unregister      remove it from those apps
   payday-mcp install         copy this binary to its private location (to update)

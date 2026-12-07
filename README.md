@@ -61,7 +61,7 @@ All settings are environment variables. You can pass them from your MCP client's
 | `PAYDAY_ENV` | `production` (default) or `test` (sandbox, `api.test.payday.is`) |
 | `TEST_PAYDAY_CLIENT_ID`, `TEST_PAYDAY_CLIENT_SECRET` | Sandbox credentials, used when `PAYDAY_ENV=test` (falls back to the production variables) |
 | `PAYDAY_READ_ONLY` | `true` to expose only read tools |
-| `PAYDAY_PDF_DIR` | Where downloaded invoice PDFs are saved (default: `$TMPDIR/payday-mcp`) |
+| `PAYDAY_PDF_DIR` | Where downloaded invoice PDFs are saved (default: `payday-mcp` in your user cache dir, e.g. `~/.cache/payday-mcp`; created mode 0700, files 0600) |
 | `PAYDAY_ENV_FILE` | Dotenv file to read the above from (default: `.env.local` in the working directory, if present) |
 | `PAYDAY_BASE_URL` | Override the API URL (testing only) |
 | `PAYDAY_WORKFLOW_DIR` | Opt into the experimental [guarded invoice workflow](docs/guarded-workflow.md). Leave unset. |
@@ -122,7 +122,7 @@ Any MCP client that can launch a stdio server works: run `/path/to/payday-mcp` w
 | `payday_list_customers`, `payday_get_customer` | Find and inspect customers |
 | `payday_list_customer_invoices`, `payday_customer_statement` | A customer's invoices and account statement |
 | `payday_list_invoices`, `payday_get_invoice`, `payday_invoice_history` | Search invoices, inspect one, see its change history |
-| `payday_download_invoice_pdf` | Save an invoice PDF to `PAYDAY_PDF_DIR` and return its path |
+| `payday_download_invoice_pdf` | Save an invoice PDF to `PAYDAY_PDF_DIR` and return its path (the assistant cannot choose where it is written) |
 | `payday_list_recurring_invoices`, `payday_get_recurring_invoice`, `payday_list_recurring_generated_invoices` | Recurring billing templates and what they produced |
 | `payday_list_products`, `payday_list_expenses` | Products and expenses |
 | `payday_list_currencies`, `payday_list_vat_rates`, `payday_list_payment_types` | Reference data |

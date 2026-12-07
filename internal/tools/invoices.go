@@ -255,8 +255,7 @@ type invoiceIDArgs struct {
 }
 
 type pdfArgs struct {
-	ID   string `json:"id" jsonschema:"invoice id (GUID)"`
-	Path string `json:"path,omitempty" jsonschema:"where to save the PDF (default: a temp directory)"`
+	ID string `json:"id" jsonschema:"invoice id (GUID)"`
 }
 
 type updateDraftArgs struct {
@@ -389,24 +388,17 @@ func registerInvoices(s *mcp.Server, d *deps) {
 		})
 
 	addRead(s, "payday_download_invoice_pdf", "Download invoice PDF",
-		"Save an invoice (or draft) as a PDF file and return its path, so the user can review it.",
+		"Save an invoice (or draft) as a PDF file in the server's private PDF directory and return its path, so the user can review it.",
 		func(ctx context.Context, _ *mcp.CallToolRequest, a pdfArgs) (*mcp.CallToolResult, any, error) {
+			if !guid.MatchString(a.ID) {
+				return nil, nil, fmt.Errorf("id must be an invoice GUID, got %q", a.ID)
+			}
 			raw, err := d.c.Do(ctx, "GET", "/invoices/"+pathID(a.ID)+"/pdf", nil, nil)
 			if err != nil {
 				return nil, nil, err
 			}
-			path := a.Path
-			if path == "" {
-				dir := d.opts.PDFDir
-				if dir == "" {
-					dir = filepath.Join(os.TempDir(), "payday-mcp")
-				}
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					return nil, nil, err
-				}
-				path = filepath.Join(dir, "invoice-"+a.ID+".pdf")
-			}
-			if err := os.WriteFile(path, raw, 0o644); err != nil {
+			path, err := savePDF(d.opts.PDFDir, "invoice-"+a.ID+".pdf", raw)
+			if err != nil {
 				return nil, nil, err
 			}
 			return textResult("Saved %d bytes to %s", len(raw), path)
@@ -607,4 +599,38 @@ func registerInvoices(s *mcp.Server, d *deps) {
 			}
 			return textResult("Deleted draft invoice %s", a.ID)
 		})
+}
+
+// savePDF writes data to dir/name with mode 0600. dir defaults to a per-user
+// cache directory and is created with mode 0700. The file is written to a temp
+// file and renamed into place, so an existing symlink at the target is replaced
+// rather than followed.
+func savePDF(dir, name string, data []byte) (string, error) {
+	if dir == "" {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return "", fmt.Errorf("no PDF directory: set PAYDAY_PDF_DIR (%v)", err)
+		}
+		dir = filepath.Join(cache, "payday-mcp")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*.pdf") // created 0600
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, name)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return "", err
+	}
+	return path, nil
 }

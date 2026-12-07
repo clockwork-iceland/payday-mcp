@@ -23,6 +23,10 @@ type Options struct {
 	BaseURL    string // Payday API URL; defaults to production or sandbox
 	Executable string // path to the payday-mcp binary, for printed instructions
 
+	// Command, if set, replaces Executable in printed instructions with a
+	// launcher command line, e.g. ["npx", "-y", "payday-mcp"].
+	Command []string
+
 	// ReadSecret reads one line without echoing it. Nil reads a visible line,
 	// which is what happens when stdin is not a terminal.
 	ReadSecret func() (string, error)
@@ -103,22 +107,38 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, opts Options) error {
 }
 
 func printNext(out io.Writer, opts Options) {
-	exe := opts.Executable
-	if exe == "" {
-		exe = "payday-mcp"
+	cmd := opts.Command
+	if len(cmd) == 0 {
+		exe := opts.Executable
+		if exe == "" {
+			exe = "payday-mcp"
+		}
+		cmd = []string{exe}
 	}
 	name, env, envJSON := "payday", "", ""
 	if opts.Test {
 		name, env, envJSON = "payday-test", " -e PAYDAY_ENV=test", `, "env": { "PAYDAY_ENV": "test" }`
 	}
+	quoted := make([]string, len(cmd))
+	for i, a := range cmd {
+		quoted[i] = quote(a)
+	}
+	argsJSON := ""
+	if len(cmd) > 1 {
+		parts := make([]string, len(cmd)-1)
+		for i, a := range cmd[1:] {
+			parts[i] = fmt.Sprintf("%q", a)
+		}
+		argsJSON = ", \"args\": [" + strings.Join(parts, ", ") + "]"
+	}
 	fmt.Fprintln(out, "Next, register the server with your AI client.")
 	fmt.Fprintln(out, "\nClaude Code:")
-	fmt.Fprintf(out, "  claude mcp add %s --scope user%s -- %s\n", name, env, quote(exe))
+	fmt.Fprintf(out, "  claude mcp add %s --scope user%s -- %s\n", name, env, strings.Join(quoted, " "))
 	fmt.Fprintln(out, "\nClaude Desktop (claude_desktop_config.json, under \"mcpServers\"):")
-	fmt.Fprintf(out, "  %q: { \"command\": %q%s }\n", name, exe, envJSON)
+	fmt.Fprintf(out, "  %q: { \"command\": %q%s%s }\n", name, cmd[0], argsJSON, envJSON)
 	fmt.Fprintln(out, "\nAdd -e PAYDAY_READ_ONLY=true (or \"PAYDAY_READ_ONLY\": \"true\") to start read-only.")
 	if !opts.Test {
-		fmt.Fprintln(out, "To also set up a sandbox: payday-mcp setup --test")
+		fmt.Fprintf(out, "To also set up a sandbox: %s setup --test\n", strings.Join(quoted, " "))
 	}
 }
 

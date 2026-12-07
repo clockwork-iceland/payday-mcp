@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
@@ -54,6 +55,11 @@ func runSetup(args []string) {
 		exe = p
 	}
 	opts := setup.Options{Test: *test, Path: path, Executable: exe}
+	// The npm launcher sets this so printed instructions use `npx -y payday-mcp`
+	// instead of the binary's temporary path inside the npx cache.
+	if c := strings.Fields(os.Getenv("PAYDAY_MCP_LAUNCH_COMMAND")); len(c) > 0 {
+		opts.Command = c
+	}
 	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
 		opts.ReadSecret = func() (string, error) {
 			b, err := term.ReadPassword(fd)

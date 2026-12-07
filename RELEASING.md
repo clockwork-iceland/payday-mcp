@@ -1,0 +1,45 @@
+# Releasing
+
+Pushing a tag like `v0.1.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which:
+
+1. runs the tests and builds binaries for Linux, macOS and Windows (amd64 and arm64) with [GoReleaser](https://goreleaser.com) ([`.goreleaser.yaml`](.goreleaser.yaml));
+2. creates the GitHub Release with the archives, `checksums.txt` and a changelog;
+3. builds the npm packages with [`npm/build.mjs`](npm/build.mjs) and publishes them.
+
+Pre-release tags (anything with a `-`, e.g. `v0.2.0-rc.1`) get a GitHub Release but are not published to npm.
+
+## How the npm packages work
+
+`payday-mcp` is a small Node launcher ([`npm/payday-mcp/bin/payday-mcp.js`](npm/payday-mcp/bin/payday-mcp.js)). It lists one package per platform as `optionalDependencies`:
+
+```
+@clockwork-iceland/payday-mcp-linux-x64     @clockwork-iceland/payday-mcp-darwin-x64     @clockwork-iceland/payday-mcp-win32-x64
+@clockwork-iceland/payday-mcp-linux-arm64   @clockwork-iceland/payday-mcp-darwin-arm64   @clockwork-iceland/payday-mcp-win32-arm64
+```
+
+Each holds one binary and declares `os`/`cpu`, so npm installs only the matching one. There is no install script and no download from GitHub at install time, so it works with `--ignore-scripts` and behind proxies that allow the npm registry. The launcher runs the binary with inherited stdio and sets `PAYDAY_MCP_LAUNCH_COMMAND` so `setup` prints `npx -y payday-mcp` rather than a path inside the npx cache.
+
+## One-time setup
+
+1. **npm organisation.** Create the `clockwork-iceland` organisation on npmjs.com (free for public packages). The platform packages are published under it.
+2. **npm token.** Create a granular access token with read/write access to the `payday-mcp` package and the `@clockwork-iceland` scope, and save it as the `NPM_TOKEN` secret in the GitHub repository (Settings → Secrets and variables → Actions). Once the packages exist, you can switch to npm trusted publishing (OIDC) and delete the token.
+3. Optionally, reserve the name now by publishing a placeholder, so nobody else takes `payday-mcp` before the first release.
+
+## Cutting a release
+
+```sh
+git checkout main && git pull
+go test ./...
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
+```
+
+Watch the run under the repository's Actions tab. If the npm step fails partway, re-run the job: packages already published at that version are skipped.
+
+## Dry run locally
+
+```sh
+go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean   # binaries in dist/, nothing uploaded
+node npm/build.mjs --version 0.0.0-test.1                                       # npm packages in dist/npm/
+npm pack dist/npm/payday-mcp-linux-x64 dist/npm/payday-mcp                      # tarballs you can npm install to try
+```

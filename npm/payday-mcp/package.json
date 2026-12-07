@@ -1,0 +1,16 @@
+{
+  "name": "payday-mcp",
+  "version": "0.0.0-dev",
+  "description": "MCP server that lets AI assistants work with Payday.is (Icelandic invoicing and accounting)",
+  "keywords": ["mcp", "model-context-protocol", "payday", "invoicing", "iceland", "claude"],
+  "homepage": "https://github.com/clockwork-iceland/payday-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/clockwork-iceland/payday-mcp.git"
+  },
+  "license": "MIT",
+  "bin": { "payday-mcp": "bin/payday-mcp.js" },
+  "files": ["bin/", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "optionalDependencies": {}
+}

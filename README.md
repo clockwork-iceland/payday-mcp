@@ -24,32 +24,34 @@ With it, your assistant can look up customers and invoices, draft and issue invo
 
 ## Install
 
-Requires Go 1.27 or newer.
+Pick one. All give you the same `payday-mcp` program.
+
+**npx (easiest, needs Node.js 18+).** Nothing to install up front; npx downloads the right binary for your OS on first use:
+
+```sh
+npx -y payday-mcp --version
+```
+
+**Prebuilt binary.** Download the archive for your OS and CPU from [GitHub Releases](https://github.com/clockwork-iceland/payday-mcp/releases/latest) (Linux, macOS and Windows; amd64 and arm64), unpack it, and put `payday-mcp` somewhere on your `PATH`. Verify downloads against `checksums.txt`. On macOS, if Gatekeeper blocks the unsigned binary, run `xattr -d com.apple.quarantine payday-mcp`.
+
+**Go 1.27+:**
 
 ```sh
 go install github.com/clockwork-iceland/payday-mcp/cmd/payday-mcp@latest
 ```
 
-This puts `payday-mcp` in `$(go env GOPATH)/bin`, usually `~/go/bin`. Or build from source:
-
-```sh
-git clone https://github.com/clockwork-iceland/payday-mcp.git
-cd payday-mcp
-go build -o bin/payday-mcp ./cmd/payday-mcp
-```
-
-Check it runs with `payday-mcp --version`. If the command isn't found, add `~/go/bin` to your `PATH` or use the full path.
+This puts `payday-mcp` in `~/go/bin`; add that to your `PATH` or use the full path.
 
 ## Quick start
 
-Three steps: install, run `payday-mcp setup` once, register with your AI client.
+Three steps: get credentials, run setup once, register with your AI client. The commands below use npx; with a downloaded binary, run `payday-mcp setup` instead of `npx -y payday-mcp setup`.
 
 **1. Get Payday API credentials.** Log in to Payday as a company administrator, go to **Company settings → API**, create an API app and keep its **client ID** and **client secret** at hand. Treat the secret like a password: it gives full API access to your company's books.
 
 **2. Run setup** in a terminal:
 
 ```sh
-payday-mcp setup
+npx -y payday-mcp setup
 ```
 
 It asks for the client ID and secret (the secret is not shown as you type), checks them with Payday, and saves them to a private file only you can read:
@@ -62,11 +64,13 @@ It asks for the client ID and secret (the secret is not shown as you type), chec
 
 If Payday rejects the credentials, nothing is saved. Running setup again replaces them.
 
-**3. Register the server.** Setup prints the exact line for your machine, for example:
+**3. Register the server.** Setup prints the exact line to use, for example:
 
 ```sh
-claude mcp add payday --scope user -- /home/you/go/bin/payday-mcp
+claude mcp add payday --scope user -- npx -y payday-mcp
 ```
+
+(With a downloaded binary it prints that binary's full path instead of `npx -y payday-mcp`.)
 
 No secrets go into your AI client's config, and you never paste them into a chat. Restart the client, then ask it something like "Which Payday invoices are unpaid?"
 
@@ -79,29 +83,31 @@ Payday's API has no interactive sign-in: each company creates an API app and use
 To experiment safely, also set up the Payday sandbox (a separate system at `api.test.payday.is` with its own account and data; contact Payday if you don't have one):
 
 ```sh
-payday-mcp setup --test
-claude mcp add payday-test --scope user -e PAYDAY_ENV=test -- /home/you/go/bin/payday-mcp
+npx -y payday-mcp setup --test
+claude mcp add payday-test --scope user -e PAYDAY_ENV=test -- npx -y payday-mcp
 ```
 
 Both sets of credentials live in the same file. A good setup is a `payday-test` registration for trying things and a `payday` one for real work, read-only at first (`-e PAYDAY_READ_ONLY=true`).
 
 ### Claude Desktop
 
-Edit `claude_desktop_config.json` (Settings → Developer → Edit Config) and add the server under `mcpServers`, using the binary path setup printed:
+Edit `claude_desktop_config.json` (Settings → Developer → Edit Config) and add the server under `mcpServers`, as setup printed it:
 
 ```json
 {
   "mcpServers": {
-    "payday": { "command": "/home/you/go/bin/payday-mcp" }
+    "payday": { "command": "npx", "args": ["-y", "payday-mcp"] }
   }
 }
 ```
+
+With a downloaded binary, use `"command": "/full/path/to/payday-mcp"` and no `args`.
 
 For the sandbox, add `"env": { "PAYDAY_ENV": "test" }`.
 
 ### Other clients
 
-Any MCP client that can launch a stdio server works: point it at the `payday-mcp` binary. The server logs to stderr; stdout carries the MCP protocol.
+Any MCP client that can launch a stdio server works: point it at `npx -y payday-mcp` or the `payday-mcp` binary. The server logs to stderr; stdout carries the MCP protocol.
 
 ## Configuration reference
 
@@ -203,9 +209,12 @@ cmd/payday-mcp/      entry point: config, server setup, stdio transport
 internal/config/     environment and dotenv loading
 internal/payday/     Payday REST client (auth, token cache, retries)
 internal/setup/      the `payday-mcp setup` command
+npm/                 npm launcher package and the script that builds the npm packages
 internal/tools/      MCP tool definitions, one file per area
 docs/                guarded workflow docs and generated JSON schemas
 ```
+
+Releases are built by GoReleaser and published to GitHub and npm when a `v*` tag is pushed; see [RELEASING.md](RELEASING.md).
 
 Never commit `.env.local` or real customer data. Use the sandbox and made-up names in tests.
 

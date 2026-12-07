@@ -3,7 +3,7 @@
 //
 //   node npm/build.mjs --version 1.2.3 [--dist dist] [--out dist/npm]
 //
-// Produces one package per platform (@clockwork-iceland/payday-mcp-<os>-<arch>,
+// Produces one package per platform (@clockwork-is/payday-mcp-<os>-<arch>,
 // holding just the binary, restricted with "os"/"cpu" so npm installs only the
 // matching one) plus the payday-mcp launcher package that lists them all as
 // optionalDependencies. Prints the package directories in publish order.
@@ -31,7 +31,7 @@ const out = resolve(values.out ?? join(dist, "npm"));
 
 const GOOS = { linux: "linux", darwin: "darwin", windows: "win32" };
 const GOARCH = { amd64: "x64", arm64: "arm64" };
-const SCOPE = "@clockwork-iceland";
+const SCOPE = "@clockwork-is";
 
 const launcher = JSON.parse(readFileSync(join(here, "payday-mcp", "package.json"), "utf8"));
 const common = {

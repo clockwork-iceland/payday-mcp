@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Launcher for the payday-mcp Go binary. npm installs exactly one of the
-// optional @clockwork-iceland/payday-mcp-<os>-<arch> packages, matching this
+// optional @clockwork-is/payday-mcp-<os>-<arch> packages, matching this
 // machine; this script finds its binary and runs it with the same stdio, so
 // MCP traffic on stdin/stdout passes straight through.
 "use strict";
@@ -24,7 +24,7 @@ if (!target) {
   process.exit(1);
 }
 
-const pkg = `@clockwork-iceland/payday-mcp-${target}`;
+const pkg = `@clockwork-is/payday-mcp-${target}`;
 const exe = process.platform === "win32" ? "payday-mcp.exe" : "payday-mcp";
 let binary;
 try {

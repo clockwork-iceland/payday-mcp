@@ -13,16 +13,16 @@ Pre-release tags (anything with a `-`, e.g. `v0.2.0-rc.1`) get a GitHub Release 
 `payday-mcp` is a small Node launcher ([`npm/payday-mcp/bin/payday-mcp.js`](npm/payday-mcp/bin/payday-mcp.js)). It lists one package per platform as `optionalDependencies`:
 
 ```
-@clockwork-iceland/payday-mcp-linux-x64     @clockwork-iceland/payday-mcp-darwin-x64     @clockwork-iceland/payday-mcp-win32-x64
-@clockwork-iceland/payday-mcp-linux-arm64   @clockwork-iceland/payday-mcp-darwin-arm64   @clockwork-iceland/payday-mcp-win32-arm64
+@clockwork-is/payday-mcp-linux-x64     @clockwork-is/payday-mcp-darwin-x64     @clockwork-is/payday-mcp-win32-x64
+@clockwork-is/payday-mcp-linux-arm64   @clockwork-is/payday-mcp-darwin-arm64   @clockwork-is/payday-mcp-win32-arm64
 ```
 
 Each holds one binary and declares `os`/`cpu`, so npm installs only the matching one. There is no install script and no download from GitHub at install time, so it works with `--ignore-scripts` and behind proxies that allow the npm registry. The launcher runs the binary with inherited stdio and sets `PAYDAY_MCP_LAUNCH_COMMAND` so `setup` prints `npx -y payday-mcp` rather than a path inside the npx cache.
 
 ## One-time setup
 
-1. **npm organisation.** Create the `clockwork-iceland` organisation on npmjs.com (free for public packages). The platform packages are published under it.
-2. **npm token.** Create a granular access token with read/write access to the `payday-mcp` package and the `@clockwork-iceland` scope, and save it as the `NPM_TOKEN` secret in the GitHub repository (Settings → Secrets and variables → Actions). Once the packages exist, you can switch to npm trusted publishing (OIDC) and delete the token.
+1. **npm organisation.** The `clockwork-is` organisation on npmjs.com owns the platform packages. The platform packages are published under it.
+2. **npm token.** Create a granular access token with read/write access to the `payday-mcp` package and the `@clockwork-is` scope (packages: read and write; organisations: none), and save it as the `NPM_TOKEN` secret in the GitHub repository (Settings → Secrets and variables → Actions). Once the packages exist, you can switch to npm trusted publishing (OIDC) and delete the token.
 3. Optionally, reserve the name now by publishing a placeholder, so nobody else takes `payday-mcp` before the first release.
 
 ## Cutting a release

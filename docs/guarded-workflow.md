@@ -1,6 +1,6 @@
 # Guarded invoice workflow (experimental, opt-in)
 
-> **Status:** experimental. This lane has only been exercised against mocked HTTP/MCP tests, never against live Payday issuance. Leave it off unless you have read this whole page and tested it in the Payday sandbox first.
+> **Status:** experimental. This lane has only been exercised against mocked HTTP/MCP tests, never against live Payday issuance. Leave it off unless you have read this whole page and tested it in the Payday sandbox first. It runs on Linux and macOS only; on Windows it refuses every request.
 
 Set **the actual process environment** `PAYDAY_WORKFLOW_DIR=/absolute/private/path` to opt into `payday_invoice_workflow`. This setting currently comes from `os.Getenv`, not `PAYDAY_ENV_FILE`. Empty/unset preserves legacy behavior. In an opted-in process, all legacy finance/customer/recurring writes are removed, leaving read tools and this single guarded write lane. `PAYDAY_READ_ONLY=true` also removes the workflow tool. This does not restrict other MCP registrations, Payday UI/API clients, or previously active recurring templates.
 

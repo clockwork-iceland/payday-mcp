@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -365,10 +364,11 @@ func (d *deps) invoiceWorkflow(ctx context.Context, a workflowArgs) (*workflowRe
 	if err = workflowPrivate(lock.Name(), false); err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return nil, errors.New("workflow busy; retry same request ID")
+	unlock, err := lockWorkflow(lock)
+	if err != nil {
+		return nil, err
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	defer unlock()
 	path := filepath.Join(dir, a.RequestID+".json")
 	var r workflowRecord
 	raw, err := os.ReadFile(path)

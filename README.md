@@ -14,9 +14,8 @@ With it, your assistant can look up customers and invoices, draft and issue invo
 ## Contents
 
 - [Install](#install)
-- [Get Payday API credentials](#get-payday-api-credentials)
-- [Configure](#configure)
-- [Connect to your MCP client](#connect-to-your-mcp-client)
+- [Quick start](#quick-start)
+- [Configuration reference](#configuration-reference)
 - [Tools](#tools)
 - [Safety design](#safety-design)
 - [Example prompts](#example-prompts)
@@ -39,78 +38,87 @@ cd payday-mcp
 go build -o bin/payday-mcp ./cmd/payday-mcp
 ```
 
-Check it runs with `payday-mcp --version`.
+Check it runs with `payday-mcp --version`. If the command isn't found, add `~/go/bin` to your `PATH` or use the full path.
 
-## Get Payday API credentials
+## Quick start
 
-1. Log in to Payday as a company administrator.
-2. Go to **Company settings → API** and create an API app.
-3. Copy the **client ID** and **client secret**.
+Three steps: install, run `payday-mcp setup` once, register with your AI client.
 
-For experiments, get credentials for the Payday sandbox the same way (contact Payday if you don't have a sandbox account). The sandbox API lives at `api.test.payday.is` and has its own login and data.
+**1. Get Payday API credentials.** Log in to Payday as a company administrator, go to **Company settings → API**, create an API app and keep its **client ID** and **client secret** at hand. Treat the secret like a password: it gives full API access to your company's books.
 
-Treat the secret like a password: it gives full API access to your company's books.
+**2. Run setup** in a terminal:
 
-## Configure
+```sh
+payday-mcp setup
+```
 
-All settings are environment variables. You can pass them from your MCP client's config, or put them in a dotenv file (see [`.env.example`](.env.example)).
+It asks for the client ID and secret (the secret is not shown as you type), checks them with Payday, and saves them to a private file only you can read:
 
-| Variable | Meaning |
+| OS | Credentials file |
 |---|---|
-| `PAYDAY_CLIENT_ID`, `PAYDAY_CLIENT_SECRET` | Production credentials (required) |
-| `PAYDAY_ENV` | `production` (default) or `test` (sandbox, `api.test.payday.is`) |
-| `TEST_PAYDAY_CLIENT_ID`, `TEST_PAYDAY_CLIENT_SECRET` | Sandbox credentials, used when `PAYDAY_ENV=test` (falls back to the production variables) |
-| `PAYDAY_READ_ONLY` | `true` to expose only read tools |
-| `PAYDAY_PDF_DIR` | Where downloaded invoice PDFs are saved (default: `payday-mcp` in your user cache dir, e.g. `~/.cache/payday-mcp`; created mode 0700, files 0600) |
-| `PAYDAY_ENV_FILE` | Dotenv file to read the above from (default: `.env.local` in the working directory, if present) |
-| `PAYDAY_BASE_URL` | Override the API URL (testing only) |
-| `PAYDAY_WORKFLOW_DIR` | Opt into the experimental [guarded invoice workflow](docs/guarded-workflow.md). Leave unset. |
+| Linux | `~/.config/payday-mcp/env` |
+| macOS | `~/Library/Application Support/payday-mcp/env` |
+| Windows | `%AppData%\payday-mcp\env` |
 
-Real environment variables override values from the dotenv file. Since MCP clients start the server from an unpredictable working directory, set `PAYDAY_ENV_FILE` to an absolute path if you use one.
+If Payday rejects the credentials, nothing is saved. Running setup again replaces them.
 
-## Connect to your MCP client
-
-In the examples below, replace `/path/to/payday-mcp` with the binary's location (e.g. `~/go/bin/payday-mcp`, expanded to a full path).
-
-### Claude Code
+**3. Register the server.** Setup prints the exact line for your machine, for example:
 
 ```sh
-claude mcp add payday --scope user \
-  -e PAYDAY_CLIENT_ID=your-client-id \
-  -e PAYDAY_CLIENT_SECRET=your-client-secret \
-  -- /path/to/payday-mcp
+claude mcp add payday --scope user -- /home/you/go/bin/payday-mcp
 ```
 
-Or keep the credentials in a file outside any repository:
+No secrets go into your AI client's config, and you never paste them into a chat. Restart the client, then ask it something like "Which Payday invoices are unpaid?"
+
+### Why not log in from inside the AI client?
+
+Payday's API has no interactive sign-in: each company creates an API app and uses its client ID and secret. Typing those into a chat would put them in the conversation history and send them to the AI provider, so setup happens once in your terminal instead.
+
+### Sandbox
+
+To experiment safely, also set up the Payday sandbox (a separate system at `api.test.payday.is` with its own account and data; contact Payday if you don't have one):
 
 ```sh
-claude mcp add payday --scope user \
-  -e PAYDAY_ENV_FILE=/home/you/.config/payday-mcp/env \
-  -- /path/to/payday-mcp
+payday-mcp setup --test
+claude mcp add payday-test --scope user -e PAYDAY_ENV=test -- /home/you/go/bin/payday-mcp
 ```
 
-A good setup is two registrations: a sandbox one for trying things (`-e PAYDAY_ENV=test`, named e.g. `payday-test`), and a production one, read-only at first (`-e PAYDAY_READ_ONLY=true`).
+Both sets of credentials live in the same file. A good setup is a `payday-test` registration for trying things and a `payday` one for real work, read-only at first (`-e PAYDAY_READ_ONLY=true`).
 
 ### Claude Desktop
 
-Edit `claude_desktop_config.json` (Settings → Developer → Edit Config):
+Edit `claude_desktop_config.json` (Settings → Developer → Edit Config) and add the server under `mcpServers`, using the binary path setup printed:
 
 ```json
 {
   "mcpServers": {
-    "payday": {
-      "command": "/path/to/payday-mcp",
-      "env": {
-        "PAYDAY_ENV_FILE": "/home/you/.config/payday-mcp/env"
-      }
-    }
+    "payday": { "command": "/home/you/go/bin/payday-mcp" }
   }
 }
 ```
 
+For the sandbox, add `"env": { "PAYDAY_ENV": "test" }`.
+
 ### Other clients
 
-Any MCP client that can launch a stdio server works: run `/path/to/payday-mcp` with the environment variables above. The server logs to stderr; stdout carries the MCP protocol.
+Any MCP client that can launch a stdio server works: point it at the `payday-mcp` binary. The server logs to stderr; stdout carries the MCP protocol.
+
+## Configuration reference
+
+Instead of the setup file, you can pass everything as environment variables, for example in a client config or CI. Real environment variables override the file.
+
+| Variable | Meaning |
+|---|---|
+| `PAYDAY_CLIENT_ID`, `PAYDAY_CLIENT_SECRET` | Production credentials |
+| `PAYDAY_ENV` | `production` (default) or `test` (sandbox, `api.test.payday.is`) |
+| `TEST_PAYDAY_CLIENT_ID`, `TEST_PAYDAY_CLIENT_SECRET` | Sandbox credentials, used when `PAYDAY_ENV=test` (falls back to the production variables) |
+| `PAYDAY_READ_ONLY` | `true` to expose only read tools |
+| `PAYDAY_PDF_DIR` | Where downloaded invoice PDFs are saved (default: `payday-mcp` in your user cache dir, e.g. `~/.cache/payday-mcp`; created mode 0700, files 0600) |
+| `PAYDAY_ENV_FILE` | Credentials file to read instead of the default one above (format: [`.env.example`](.env.example)) |
+| `PAYDAY_BASE_URL` | Override the API URL (testing only) |
+| `PAYDAY_WORKFLOW_DIR` | Opt into the experimental [guarded invoice workflow](docs/guarded-workflow.md). Leave unset. |
+
+The server never reads a `.env` file from the folder it is started in. MCP clients start it inside whatever project you have open, and a file planted there could redirect your credentials to another server.
 
 ## Tools
 
@@ -149,7 +157,7 @@ Write tools carry MCP annotations (destructive, idempotent) so clients can promp
 - **Drafts only.** Edit and delete tools refuse issued invoices; cancel those instead.
 - **Validation before the network.** Dates, VAT rates (0/11/24 %), lines and the 1024-character description limit are checked before anything reaches Payday.
 - **Confirmation by instruction.** The server tells the assistant to confirm amounts, recipients and dates with you before any write.
-- **Credentials stay local.** They are read from the environment, used only to call Payday, and never returned by a tool.
+- **Credentials stay local.** They live in a private file (or your environment), are used only to call Payday, and are never returned by a tool or shown to the assistant.
 
 For stricter, enforced draft → review → approve issuance there is an experimental [guarded invoice workflow](docs/guarded-workflow.md). It is off by default.
 
@@ -179,13 +187,13 @@ Things learned the hard way, useful if you extend the server:
 go test ./...                          # unit tests against a fake Payday server, no network
 go vet ./...
 go build -ldflags "-X main.version=v0.1.0" -o bin/payday-mcp ./cmd/payday-mcp
-PAYDAY_ENV=test bin/payday-mcp         # run against the sandbox
+PAYDAY_ENV=test bin/payday-mcp         # run against the sandbox (after bin/payday-mcp setup --test)
 ```
 
 To poke at the server by hand, the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) works well:
 
 ```sh
-npx @modelcontextprotocol/inspector -e PAYDAY_ENV=test -e PAYDAY_ENV_FILE=$PWD/.env.local bin/payday-mcp
+npx @modelcontextprotocol/inspector -e PAYDAY_ENV=test bin/payday-mcp
 ```
 
 Layout:
@@ -194,6 +202,7 @@ Layout:
 cmd/payday-mcp/      entry point: config, server setup, stdio transport
 internal/config/     environment and dotenv loading
 internal/payday/     Payday REST client (auth, token cache, retries)
+internal/setup/      the `payday-mcp setup` command
 internal/tools/      MCP tool definitions, one file per area
 docs/                guarded workflow docs and generated JSON schemas
 ```

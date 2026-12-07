@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/clockwork-iceland/payday-mcp/internal/payday"
@@ -18,8 +19,22 @@ type Config struct {
 	ReadOnly     bool
 }
 
+// DefaultEnvFile is where `payday-mcp setup` stores credentials:
+// $XDG_CONFIG_HOME/payday-mcp/env on Linux (usually ~/.config/payday-mcp/env),
+// ~/Library/Application Support/payday-mcp/env on macOS, %AppData%\payday-mcp\env on Windows.
+func DefaultEnvFile() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "payday-mcp", "env"), nil
+}
+
 // Load reads settings. Real environment variables win over values in the dotenv
-// file named by PAYDAY_ENV_FILE (default: .env.local in the working directory, if present).
+// file named by PAYDAY_ENV_FILE, or DefaultEnvFile() if that is unset and exists.
+// The working directory is deliberately never searched: MCP clients start the
+// server inside whatever project is open, and a project-supplied dotenv could
+// redirect PAYDAY_BASE_URL and capture the credentials.
 //
 //	PAYDAY_ENV            production (default) | test
 //	PAYDAY_CLIENT_ID      OAuth client id (TEST_PAYDAY_CLIENT_ID is preferred when PAYDAY_ENV=test)
@@ -30,10 +45,10 @@ func Load() (*Config, error) {
 	file := map[string]string{}
 	path, explicit := os.LookupEnv("PAYDAY_ENV_FILE")
 	if !explicit {
-		path = ".env.local"
+		path, _ = DefaultEnvFile() // "" if there is no config dir
 	}
 	if path != "" {
-		vals, err := readDotenv(path)
+		vals, err := ReadDotenv(path)
 		if err != nil && (explicit || !os.IsNotExist(err)) {
 			return nil, fmt.Errorf("reading %s: %w", path, err)
 		}
@@ -66,7 +81,7 @@ func Load() (*Config, error) {
 		cfg.ReadOnly = true
 	}
 	if cfg.ClientID == "" || cfg.ClientSecret == "" {
-		return nil, fmt.Errorf("missing Payday credentials: set PAYDAY_CLIENT_ID and PAYDAY_CLIENT_SECRET (Payday → company settings → API)")
+		return nil, fmt.Errorf("missing Payday credentials: run `payday-mcp setup`, or set PAYDAY_CLIENT_ID and PAYDAY_CLIENT_SECRET (Payday → Company settings → API)")
 	}
 	return cfg, nil
 }
@@ -80,7 +95,8 @@ func first(vals ...string) string {
 	return ""
 }
 
-func readDotenv(path string) (map[string]string, error) {
+// ReadDotenv parses KEY=value lines, ignoring blanks, comments and an "export " prefix.
+func ReadDotenv(path string) (map[string]string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err

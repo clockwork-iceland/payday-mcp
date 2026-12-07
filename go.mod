@@ -3,7 +3,7 @@ module github.com/clockwork-iceland/payday-mcp
 go 1.27.1
 
 require (
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	golang.org/x/term v0.48.0
 )
 

@@ -25,6 +25,20 @@ Each holds one binary and declares `os`/`cpu`, so npm installs only the matching
 2. **npm token.** Create a granular access token with read/write access to the `payday-mcp` package and the `@clockwork-is` scope (packages: read and write; organisations: none), and save it as the `NPM_TOKEN` secret in the GitHub repository (Settings → Secrets and variables → Actions). Once the packages exist, you can switch to npm trusted publishing (OIDC) and delete the token.
 3. Optionally, reserve the name now by publishing a placeholder, so nobody else takes `payday-mcp` before the first release.
 
+## Switching to trusted publishing (after the first release)
+
+Trusted publishing lets npm accept uploads from this repository's release workflow without any stored token: GitHub proves to npm which repo and workflow is publishing. It also attaches provenance, which shows on npmjs.com that each version was built from this repo. npm only lets you set it up for packages that already exist, so the first release uses `NPM_TOKEN`.
+
+Once v0.1.0 is on npm, run this while logged in to npm (`npm login`, with 2FA):
+
+```sh
+for p in payday-mcp @clockwork-is/payday-mcp-{linux,darwin,win32}-{x64,arm64}; do
+  npm trust github "$p" --repo clockwork-iceland/payday-mcp --file release.yml --allow-publish --yes
+done
+```
+
+Then delete the `NPM_TOKEN` repository secret and revoke the token on npmjs.com. Optionally, under each package's settings, require 2FA and disallow tokens, so trusted publishing becomes the only way to publish.
+
 ## Cutting a release
 
 ```sh

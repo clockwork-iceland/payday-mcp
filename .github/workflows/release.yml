@@ -37,9 +37,15 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
+      # npm >= 11.5.1 is needed for trusted publishing (OIDC). Pinned on purpose.
+      - name: Update npm
+        run: npm install -g npm@11.17.0
+
       - name: Publish npm packages
         if: ${{ !contains(github.ref_name, '-') }} # skip pre-release tags like v0.2.0-rc.1
         env:
+          # Only needed until trusted publishing is configured for every
+          # package (see RELEASING.md); then delete the NPM_TOKEN secret.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail

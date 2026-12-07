@@ -43,3 +43,7 @@ go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean   #
 node npm/build.mjs --version 0.0.0-test.1                                       # npm packages in dist/npm/
 npm pack dist/npm/payday-mcp-linux-x64 dist/npm/payday-mcp                      # tarballs you can npm install to try
 ```
+
+## Supply chain
+
+Every action in `.github/workflows` is pinned to a full commit SHA (with the version in a comment), and GoReleaser to an exact version, because the release job holds the repository write token and the npm token. Dependabot (`.github/dependabot.yml`) opens weekly PRs to bump the pins and Go modules; review those like any other change. When bumping GoReleaser, update `version:` in `release.yml` and run `goreleaser check`.

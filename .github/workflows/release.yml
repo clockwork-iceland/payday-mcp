@@ -43,10 +43,8 @@ jobs:
 
       - name: Publish npm packages
         if: ${{ !contains(github.ref_name, '-') }} # skip pre-release tags like v0.2.0-rc.1
-        env:
-          # Only needed until trusted publishing is configured for every
-          # package (see RELEASING.md); then delete the NPM_TOKEN secret.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # No token: npm trusted publishing (OIDC). Each package on npmjs.com
+        # trusts this repository's release.yml; see RELEASING.md.
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"

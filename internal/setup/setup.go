@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/clockwork-iceland/payday-mcp/internal/payday"
+	"github.com/clockwork-iceland/payday-mcp/internal/register"
 )
 
 // Options controls a setup run. Zero values are filled in by Run.
@@ -23,6 +24,9 @@ type Options struct {
 	Path       string // dotenv file to write
 	BaseURL    string // Payday API URL; defaults to production or sandbox
 	Executable string // path to the payday-mcp binary, for printed instructions
+
+	// Clients are the MCP apps setup may register with; nil means none.
+	Clients []register.Client
 
 	// ReadSecret reads one line without echoing it. Nil reads a visible line,
 	// which is what happens when stdin is not a terminal.
@@ -104,29 +108,32 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, opts Options) error {
 	} else {
 		fmt.Fprintf(out, "Saved to %s (readable only by you).\n\n", opts.Path)
 	}
-	PrintRegistration(out, opts.Executable, opts.Test)
+	confirm := func(q string, def bool) bool {
+		hint := "[Y/n]"
+		if !def {
+			hint = "[y/N]"
+		}
+		fmt.Fprintf(out, "%s %s ", q, hint)
+		ans, err := readLine()
+		if err != nil { // no more input (e.g. piped): take the default
+			fmt.Fprintln(out)
+			return def
+		}
+		switch strings.ToLower(ans) {
+		case "y", "yes":
+			return true
+		case "n", "no":
+			return false
+		}
+		return def
+	}
+	readOnly := confirm("Start in read-only mode? The assistant can then look things up but not create, send or change anything.", !opts.Test)
+	fmt.Fprintln(out)
+	Connect(ctx, out, ServerFor(opts.Executable, opts.Test, readOnly), opts.Clients, confirm)
+	if readOnly {
+		fmt.Fprintln(out, "When you want the assistant to draft and send invoices: payday-mcp register --read-only=false")
+	}
 	return nil
-}
-
-// PrintRegistration prints how to register the server at exe with Claude
-// Code, Claude Desktop and other clients.
-func PrintRegistration(out io.Writer, exe string, test bool) {
-	if exe == "" {
-		exe = "payday-mcp"
-	}
-	name, env, envJSON := "payday", "", ""
-	if test {
-		name, env, envJSON = "payday-test", " -e PAYDAY_ENV=test", `, "env": { "PAYDAY_ENV": "test" }`
-	}
-	fmt.Fprintln(out, "Next, register the server with your AI client.")
-	fmt.Fprintln(out, "\nClaude Code:")
-	fmt.Fprintf(out, "  claude mcp add %s --scope user%s -- %s\n", name, env, quote(exe))
-	fmt.Fprintln(out, "\nClaude Desktop (claude_desktop_config.json, under \"mcpServers\"):")
-	fmt.Fprintf(out, "  %q: { \"command\": %q%s }\n", name, exe, envJSON)
-	fmt.Fprintln(out, "\nAdd -e PAYDAY_READ_ONLY=true (or \"PAYDAY_READ_ONLY\": \"true\") to start read-only.")
-	if !test {
-		fmt.Fprintf(out, "To also set up a sandbox: %s setup --test\n", quote(exe))
-	}
 }
 
 func quote(s string) string {

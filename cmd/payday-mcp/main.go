@@ -8,12 +8,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
 
 	"github.com/clockwork-iceland/payday-mcp/internal/config"
 	"github.com/clockwork-iceland/payday-mcp/internal/payday"
+	"github.com/clockwork-iceland/payday-mcp/internal/register"
 	"github.com/clockwork-iceland/payday-mcp/internal/setup"
 	"github.com/clockwork-iceland/payday-mcp/internal/tools"
 )
@@ -24,8 +26,13 @@ const usage = `payday-mcp: an MCP server for Payday.is
 
 Usage:
   payday-mcp                 run the MCP server on stdio (what your AI client starts)
-  payday-mcp setup [--test]  save and check Payday API credentials (--test: sandbox)
-  payday-mcp install         copy this binary to a fixed private location (to update)
+  payday-mcp setup [--test]  save and check Payday API credentials, then add the
+                             server to Claude Code, Claude Desktop and Codex
+  payday-mcp register        (re)add the server to those apps without new credentials
+  payday-mcp unregister      remove it from those apps
+  payday-mcp install         copy this binary to its private location (to update)
+
+Run "payday-mcp <command> --help" for options.
   payday-mcp --version
 
 Credentials come from the environment or the file written by setup.
@@ -57,7 +64,7 @@ func runSetup(args []string) {
 	if os.Getenv("PAYDAY_MCP_VIA_NPX") == "1" {
 		exe = installSelf(exe)
 	}
-	opts := setup.Options{Test: *test, Path: path, Executable: exe}
+	opts := setup.Options{Test: *test, Path: path, Executable: exe, Clients: register.Clients(register.DefaultEnv(term.IsTerminal(int(os.Stdin.Fd()))))}
 	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
 		opts.ReadSecret = func() (string, error) {
 			b, err := term.ReadPassword(fd)
@@ -74,8 +81,77 @@ func runInstall(args []string) {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	fs.Parse(args)
 	exe := installSelf(selfPath())
-	fmt.Printf("Installed %s\n\nIf you have not registered it yet:\n\n", exe)
-	setup.PrintRegistration(os.Stdout, exe, false)
+	fmt.Printf("Installed %s\n\nApps registered by setup already point here; restart them to use this version.\nNot set up yet? Run: %s setup\n", exe, exe)
+}
+
+func runRegister(args []string, remove bool) {
+	name := "register"
+	if remove {
+		name = "unregister"
+	}
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	test := fs.Bool("test", false, "the sandbox server (payday-test) instead of production (payday)")
+	readOnly := fs.String("read-only", "", "true or false (default: true for production, false for --test)")
+	only := fs.String("client", "", "comma-separated subset: claude-code, claude-desktop, codex, hermes (default: all found)")
+	fs.Parse(args)
+
+	exe := selfPath()
+	if os.Getenv("PAYDAY_MCP_VIA_NPX") == "1" {
+		exe = installSelf(exe) // never register the npx cache path
+	}
+	ro := !*test
+	switch *readOnly {
+	case "":
+	case "true", "yes", "1":
+		ro = true
+	case "false", "no", "0":
+		ro = false
+	default:
+		fmt.Fprintln(os.Stderr, "--read-only must be true or false")
+		os.Exit(2)
+	}
+	srv := setup.ServerFor(exe, *test, ro)
+
+	clients := register.Clients(register.DefaultEnv(term.IsTerminal(int(os.Stdin.Fd()))))
+	if *only != "" {
+		want := map[string]bool{}
+		for _, id := range strings.Split(*only, ",") {
+			want[strings.TrimSpace(id)] = true
+		}
+		var picked []register.Client
+		for _, c := range clients {
+			if want[c.ID()] {
+				picked = append(picked, c)
+				delete(want, c.ID())
+			}
+		}
+		for id := range want {
+			fmt.Fprintf(os.Stderr, "unknown client %q (use claude-code, claude-desktop, codex, hermes)\n", id)
+			os.Exit(2)
+		}
+		clients = picked
+	}
+
+	ctx := context.Background()
+	if remove {
+		for _, c := range clients {
+			if !c.Detect() {
+				continue
+			}
+			if err := c.Unregister(ctx, srv.Name); err != nil {
+				fmt.Printf("  ✗ %s: %v\n", c.Label(), err)
+			} else {
+				fmt.Printf("  ✓ %s: removed %q\n", c.Label(), srv.Name)
+			}
+		}
+		return
+	}
+	mode := "read-only"
+	if !ro {
+		mode = "read and write"
+	}
+	fmt.Printf("Registering %q (%s) → %s\n", srv.Name, mode, exe)
+	setup.Connect(ctx, os.Stdout, srv, clients, func(string, bool) bool { return true })
 }
 
 func selfPath() string {
@@ -130,6 +206,12 @@ func main() {
 			return
 		case "install":
 			runInstall(os.Args[2:])
+			return
+		case "register":
+			runRegister(os.Args[2:], false)
+			return
+		case "unregister":
+			runRegister(os.Args[2:], true)
 			return
 		default:
 			fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", os.Args[1], usage)

@@ -26,7 +26,7 @@ With it, your assistant can look up customers and invoices, draft and issue invo
 
 Pick one. All give you the same `payday-mcp` program.
 
-**npx (easiest, needs Node.js 18+).** Nothing to install up front. Run setup (see [Quick start](#quick-start)) and it copies the right binary for your OS to a private folder and registers that copy:
+**npx (easiest, needs Node.js 18+).** Nothing to install up front. Run setup (see [Quick start](#quick-start)) and it copies the right binary for your OS to a private folder and connects your AI apps:
 
 ```sh
 npx -y payday-mcp setup
@@ -46,8 +46,6 @@ This puts `payday-mcp` in `~/go/bin`; add that to your `PATH` or use the full pa
 
 ## Quick start
 
-Three steps: get credentials, run setup once, register with your AI client. The commands below use npx; with a downloaded binary, run `payday-mcp setup` instead.
-
 **1. Get Payday API credentials.** Log in to Payday as a company administrator, go to **Company settings → API**, create an API app and keep its **client ID** and **client secret** at hand. Treat the secret like a password: it gives full API access to your company's books.
 
 **2. Run setup** in a terminal, from your home folder:
@@ -56,33 +54,58 @@ Three steps: get credentials, run setup once, register with your AI client. The 
 npx -y payday-mcp setup
 ```
 
-It asks for the client ID and secret (the secret is not shown as you type), checks them with Payday, and saves them to a private file only you can read:
+(With a downloaded binary: `payday-mcp setup`.) Setup then:
 
-| OS | Credentials file |
+1. asks for the client ID and secret (the secret is not shown as you type) and checks them with Payday;
+2. saves them to a private file only you can read, and installs the program next to it;
+3. asks whether to start in **read-only** mode (recommended: the assistant can look things up but not create, send or change anything);
+4. finds the AI apps on your computer and, if you agree, adds the server to them:
+
+| App | What setup does |
 |---|---|
-| Linux | `~/.config/payday-mcp/env` |
-| macOS | `~/Library/Application Support/payday-mcp/env` |
-| Windows | `%AppData%\payday-mcp\env` |
+| Claude Code | `claude mcp add payday --scope user …` (all projects) |
+| Claude Desktop | adds `payday` to `claude_desktop_config.json`, keeping your other settings and a `.bak` copy |
+| Codex: CLI, desktop app and IDE extension | `codex mcp add payday …`, or edits `~/.codex/config.toml` if only the app is installed. All Codex apps read that one file. |
+| Hermes | runs `hermes mcp add payday …`; Hermes tests the server and asks which tools to enable (answer **Y**) |
+| Anything else (Cursor, Windsurf, Pi, …) | prints the JSON to paste into that app's MCP config |
 
-If Payday rejects the credentials, nothing is saved. Running setup again replaces them. On Linux and macOS, setup refuses to write into a folder that other users can write to.
+Then restart the apps (Claude Desktop and the Codex app read their config at startup) and ask something like "Which Payday invoices are unpaid?"
 
-Run through npx, setup also installs the program next to that file (e.g. `~/.config/payday-mcp/bin/payday-mcp`).
+| OS | Credentials file | Program |
+|---|---|---|
+| Linux | `~/.config/payday-mcp/env` | `~/.config/payday-mcp/bin/payday-mcp` |
+| macOS | `~/Library/Application Support/payday-mcp/env` | `…/payday-mcp/bin/payday-mcp` |
+| Windows | `%AppData%\payday-mcp\env` | `%AppData%\payday-mcp\bin\payday-mcp.exe` |
 
-**3. Register the server.** Setup prints the exact line to use, with the full path to the program, for example:
+No secrets go into any app's config, and you never paste them into a chat. If Payday rejects the credentials, nothing is saved. On Linux and macOS, setup refuses to write into a folder that other users can write to.
+
+### Changing things later
 
 ```sh
-claude mcp add payday --scope user -- /home/you/.config/payday-mcp/bin/payday-mcp
+payday-mcp register --read-only=false        # let the assistant draft and send invoices
+payday-mcp register --client codex           # (re)add to one app: claude-code, claude-desktop, codex, hermes
+payday-mcp unregister                        # remove it from all apps
+npx -y payday-mcp@latest install             # update to the latest version, then restart your apps
 ```
 
-Your AI client then always starts that exact file. Registering `npx -y payday-mcp` instead would be risky: clients start servers inside whatever project you have open, and a malicious project could provide its own `payday-mcp` that npx would run with your credentials.
+Use the full program path from the table above if `payday-mcp` isn't on your `PATH`, or prefix with `npx -y`.
 
-No secrets go into your AI client's config, and you never paste them into a chat. Restart the client, then ask it something like "Which Payday invoices are unpaid?"
+### Why a fixed path and not `npx`?
 
-**Updating:** run `npx -y payday-mcp@latest install` (or, with a downloaded binary, replace the file), then restart your AI client.
+Apps are registered with the full path of the installed program, never with `npx -y payday-mcp`. AI apps start servers inside whatever project you have open, and npx prefers a `payday-mcp` provided by that project, so a malicious repository could otherwise run its own server with your credentials. npx is only used to download and run setup. Run it from your home folder for the same reason.
 
-### Why not log in from inside the AI client?
+### Why not log in from inside the AI app?
 
 Payday's API has no interactive sign-in: each company creates an API app and uses its client ID and secret. Typing those into a chat would put them in the conversation history and send them to the AI provider, so setup happens once in your terminal instead.
+
+### Checking it worked
+
+| App | Check |
+|---|---|
+| Claude Code | `claude mcp list`, or `/mcp` inside a session |
+| Claude Desktop | after a restart, the tools menu in a new chat lists `payday` |
+| Codex | `codex mcp list`; the app picks it up after a restart |
+| Hermes | `hermes mcp list` or `hermes mcp test payday` |
 
 ### Sandbox
 
@@ -90,28 +113,27 @@ To experiment safely, also set up the Payday sandbox (a separate system at `api.
 
 ```sh
 npx -y payday-mcp setup --test
-claude mcp add payday-test --scope user -e PAYDAY_ENV=test -- /home/you/.config/payday-mcp/bin/payday-mcp
 ```
 
-Both sets of credentials live in the same file. A good setup is a `payday-test` registration for trying things and a `payday` one for real work, read-only at first (`-e PAYDAY_READ_ONLY=true`).
+This registers a second server, `payday-test`, next to `payday`. Both sets of credentials live in the same file.
 
-### Claude Desktop
+### Other apps, by hand
 
-Edit `claude_desktop_config.json` (Settings → Developer → Edit Config) and add the server under `mcpServers`, as setup printed it:
+Any MCP app that can launch a stdio server works. Point it at the full program path, with no arguments; add `PAYDAY_READ_ONLY=true` and/or `PAYDAY_ENV=test` as environment variables if wanted. Most apps take this JSON shape:
 
 ```json
 {
   "mcpServers": {
-    "payday": { "command": "/Users/you/Library/Application Support/payday-mcp/bin/payday-mcp" }
+    "payday": {
+      "command": "/home/you/.config/payday-mcp/bin/payday-mcp",
+      "args": [],
+      "env": { "PAYDAY_READ_ONLY": "true" }
+    }
   }
 }
 ```
 
-For the sandbox, add `"env": { "PAYDAY_ENV": "test" }`.
-
-### Other clients
-
-Any MCP client that can launch a stdio server works: point it at the full path of the `payday-mcp` program. The server logs to stderr; stdout carries the MCP protocol.
+The server logs to stderr; stdout carries the MCP protocol.
 
 ## Configuration reference
 
@@ -231,6 +253,7 @@ cmd/payday-mcp/      entry point: config, server setup, stdio transport
 internal/config/     environment and dotenv loading
 internal/payday/     Payday REST client (auth, token cache, retries)
 internal/setup/      the `payday-mcp setup` command
+internal/register/   adding the server to Claude Code, Claude Desktop, Codex and Hermes
 npm/                 npm launcher package and the script that builds the npm packages
 internal/tools/      MCP tool definitions, one file per area
 docs/                guarded workflow docs and generated JSON schemas

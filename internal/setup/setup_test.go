@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/clockwork-iceland/payday-mcp/internal/config"
+	"github.com/clockwork-iceland/payday-mcp/internal/register"
 )
 
 func fakePayday(t *testing.T) *httptest.Server {
@@ -59,7 +60,7 @@ func TestSetupVerifiesAndSavesPrivately(t *testing.T) {
 		t.Errorf("dir mode %v, want 0700", st.Mode().Perm())
 	}
 	s := out.String()
-	for _, want := range []string{"Example ehf.", "claude mcp add payday --scope user -- /opt/payday-mcp"} {
+	for _, want := range []string{"Example ehf.", "claude mcp add payday --scope user -e PAYDAY_READ_ONLY=true -- /opt/payday-mcp"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("output missing %q:\n%s", want, s)
 		}
@@ -109,5 +110,59 @@ func TestSetupRequiresBothValues(t *testing.T) {
 		Options{Path: filepath.Join(t.TempDir(), "env"), BaseURL: "http://127.0.0.1:1"})
 	if err == nil || !strings.Contains(err.Error(), "required") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+type fakeClient struct {
+	id       string
+	detected bool
+	got      []register.Server
+}
+
+func (f *fakeClient) ID() string    { return f.id }
+func (f *fakeClient) Label() string { return "Fake " + f.id }
+func (f *fakeClient) Detect() bool  { return f.detected }
+func (f *fakeClient) Register(_ context.Context, s register.Server) (string, error) {
+	f.got = append(f.got, s)
+	return "ok", nil
+}
+func (f *fakeClient) Unregister(context.Context, string) error { return nil }
+
+func TestSetupRegistersDetectedClients(t *testing.T) {
+	srv := fakePayday(t)
+	found, missing := &fakeClient{id: "claude-code", detected: true}, &fakeClient{id: "codex"}
+	var out bytes.Buffer
+	// id, secret, read-only? -> "n", add to clients? -> "" (default yes)
+	err := Run(context.Background(), strings.NewReader("good-id\ngood-secret\nn\n\n"), &out, Options{
+		Path: filepath.Join(t.TempDir(), "env"), BaseURL: srv.URL, Executable: "/opt/payday-mcp",
+		Clients: []register.Client{found, missing}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing.got) != 0 {
+		t.Error("registered with an undetected client")
+	}
+	if len(found.got) != 1 {
+		t.Fatalf("registered %d times", len(found.got))
+	}
+	s := found.got[0]
+	if s.Name != "payday" || s.Command != "/opt/payday-mcp" || len(s.Env) != 0 {
+		t.Errorf("registered %+v; want payday, /opt/payday-mcp, no env (read-only declined)", s)
+	}
+	if !strings.Contains(out.String(), "codex mcp add payday -- /opt/payday-mcp") {
+		t.Errorf("no manual instructions for the missing client:\n%s", out.String())
+	}
+}
+
+func TestSetupCanDeclineRegistration(t *testing.T) {
+	srv := fakePayday(t)
+	c := &fakeClient{id: "claude-code", detected: true}
+	err := Run(context.Background(), strings.NewReader("good-id\ngood-secret\ny\nn\n"), &bytes.Buffer{}, Options{
+		Path: filepath.Join(t.TempDir(), "env"), BaseURL: srv.URL, Clients: []register.Client{c}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.got) != 0 {
+		t.Fatal("registered although the user said no")
 	}
 }

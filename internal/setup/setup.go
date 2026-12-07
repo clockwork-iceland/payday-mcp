@@ -142,6 +142,9 @@ func writeEnv(path string, set map[string]string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+	if err := checkPrivateDir(filepath.Dir(path)); err != nil {
+		return err
+	}
 	var kept []string
 	if raw, err := os.ReadFile(path); err == nil {
 		for _, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {

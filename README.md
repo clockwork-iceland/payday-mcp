@@ -64,7 +64,7 @@ It asks for the client ID and secret (the secret is not shown as you type), chec
 | macOS | `~/Library/Application Support/payday-mcp/env` |
 | Windows | `%AppData%\payday-mcp\env` |
 
-If Payday rejects the credentials, nothing is saved. Running setup again replaces them.
+If Payday rejects the credentials, nothing is saved. Running setup again replaces them. On Linux and macOS, setup refuses to write into a folder that other users can write to.
 
 Run through npx, setup also installs the program next to that file (e.g. `~/.config/payday-mcp/bin/payday-mcp`).
 
@@ -125,7 +125,7 @@ Instead of the setup file, you can pass everything as environment variables, for
 | `PAYDAY_READ_ONLY` | `true` to expose only read tools |
 | `PAYDAY_PDF_DIR` | Where downloaded invoice PDFs are saved (default: `payday-mcp` in your user cache dir, e.g. `~/.cache/payday-mcp`; created mode 0700, files 0600) |
 | `PAYDAY_ENV_FILE` | Credentials file to read instead of the default one above (format: [`.env.example`](.env.example)) |
-| `PAYDAY_BASE_URL` | Point at a mock server on `localhost` (development only; other hosts are refused) |
+| `PAYDAY_BASE_URL` | Point at a mock server on `localhost` (development only; other hosts are refused, and it is only read from the environment, never from the credentials file) |
 | `PAYDAY_WORKFLOW_DIR` | Opt into the experimental [guarded invoice workflow](docs/guarded-workflow.md). Leave unset. |
 
 The server never reads a `.env` file from the folder it is started in. MCP clients start it inside whatever project you have open, and a file planted there could redirect your credentials to another server.
@@ -171,14 +171,21 @@ Write tools carry MCP annotations (destructive, idempotent) so clients can promp
 On top of that, the server itself:
 
 - **Drafts first.** `payday_create_invoice` creates a draft unless told otherwise. The intended flow is: draft → `payday_download_invoice_pdf` → you review → `payday_issue_draft_invoice`. Issuing uses the draft as it is at that moment; if someone may edit it in Payday after you reviewed it, check the PDF again.
-- **Avoids status-flip sending.** Changing a draft's status to `SENT` through the API can make Payday settle the invoice as *paid* (observed in the sandbox). `payday_issue_draft_invoice` instead creates an identical issued invoice and deletes the draft only once Payday confirms the new one.
+- **Avoids status-flip sending.** Changing a draft's status to `SENT` through the API can make Payday settle the invoice as *paid* (observed in the sandbox). `payday_issue_draft_invoice` instead creates an identical issued invoice, reads it back, and deletes the draft only once the new one is confirmed as issued.
 - **Fences duplicate issuing.** If an issue attempt ends with an unknown outcome (server error, timeout), the server refuses to try again until you have checked Payday and confirm that no copy was created. It also refuses to issue a draft it has already issued.
-- **Refuses status-breaking edits.** Edit and delete only work on drafts; resending and marking paid refuse paid or cancelled invoices.
-- **Validates before the network.** Dates, VAT rates (0/11/24 %), exactly one price per line, discounts of 0–100 %, and the 1024-character description limit are checked before anything reaches Payday. For foreign-currency invoices it never substitutes an ISK price.
+- **Refuses status-breaking edits.** Edit and delete only work on drafts; resending and marking paid only work on issued, unpaid (`SENT`) invoices.
+- **Validates before the network.** Dates, VAT rates (0/11/24 %), positive quantities, exactly one non-negative price per line, discounts of 0–100 %, and the 1024-character description limit are checked before anything reaches Payday. For foreign-currency invoices it never substitutes an ISK price.
 - **Drafts only.** Edit and delete tools refuse issued invoices; cancel those instead.
 - **Validation before the network.** Dates, VAT rates (0/11/24 %), lines and the 1024-character description limit are checked before anything reaches Payday.
 - **Asks the assistant to confirm.** The server's instructions tell the assistant to confirm amounts, recipients and dates with you before any write. That helps, but it is not a guarantee.
 - **Keeps credentials local.** They live in a private file (or your environment) and are sent only to Payday's API. Redirects are refused, and authentication errors never echo Payday's response.
+
+### Known limits
+
+- The duplicate-issue fence lives in the running server. Restarting your AI client, or running two clients at once, starts a fresh fence. After an "unknown outcome" error, always check Payday before trying again.
+- Payday's API has no conditional updates. Updating a recurring template sends its full settings, so if Payday's scheduler generates an invoice at the same moment, the update can restore the earlier next-invoice date. Update recurring templates away from their invoice day.
+- Error messages from Payday (other than authentication errors) are passed to the assistant as-is, so it can fix validation problems. They come from Payday's API, not your data, but treat them as untrusted text.
+- Credit notes are made by cancelling an invoice; lines with negative quantities or prices are refused.
 
 For stricter, enforced draft → review → approve issuance there is an experimental [guarded invoice workflow](docs/guarded-workflow.md). It is off by default.
 

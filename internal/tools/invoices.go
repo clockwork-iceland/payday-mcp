@@ -32,11 +32,16 @@ func (l LineInput) validate(i int) error {
 	if strings.TrimSpace(l.Description) == "" {
 		return fmt.Errorf("lines[%d]: description is required", i)
 	}
-	if l.Quantity == 0 {
-		return fmt.Errorf("lines[%d]: quantity is required", i)
+	if l.Quantity <= 0 {
+		return fmt.Errorf("lines[%d]: quantity must be greater than 0 (to credit an invoice, cancel it)", i)
 	}
 	if (l.UnitPriceExcludingVat == nil) == (l.UnitPriceIncludingVat == nil) {
 		return fmt.Errorf("lines[%d]: give exactly one of unitPriceExcludingVat or unitPriceIncludingVat", i)
+	}
+	for _, p := range []*float64{l.UnitPriceExcludingVat, l.UnitPriceIncludingVat} {
+		if p != nil && *p < 0 {
+			return fmt.Errorf("lines[%d]: prices cannot be negative (use discountPercentage, or cancel the invoice to credit it)", i)
+		}
 	}
 	if l.DiscountPercentage < 0 || l.DiscountPercentage > 100 {
 		return fmt.Errorf("lines[%d]: discountPercentage must be between 0 and 100", i)
@@ -525,9 +530,8 @@ func registerInvoices(s *mcp.Server, d *deps) {
 			if err != nil {
 				return nil, nil, err
 			}
-			switch inv.Status {
-			case "DRAFT", "PAID", "CANCELLED", "CREDIT":
-				return nil, nil, fmt.Errorf("invoice %s has status %s; only issued, unpaid invoices can be marked paid", a.ID, inv.Status)
+			if inv.Status != "SENT" {
+				return nil, nil, fmt.Errorf("invoice %s has status %q; only issued, unpaid (SENT) invoices can be marked paid", a.ID, inv.Status)
 			}
 			raw, err := d.c.Do(ctx, "PUT", "/invoices/"+pathID(a.ID), nil, map[string]any{
 				"status": "PAID", "paidDate": a.PaidDate, "paymentType": a.PaymentTypeID,
@@ -546,11 +550,13 @@ func registerInvoices(s *mcp.Server, d *deps) {
 				return nil, nil, err
 			}
 			switch inv.Status {
+			case "SENT":
 			case "DRAFT":
 				return nil, nil, fmt.Errorf("invoice %s is a draft; use payday_issue_draft_invoice with sendEmail=true", a.ID)
-			case "PAID", "CANCELLED", "CREDIT":
-				// The API resends by setting status SENT, which would reopen it.
-				return nil, nil, fmt.Errorf("invoice %s has status %s; resending it through the API would change that status. Resend it from the Payday web app instead", a.ID, inv.Status)
+			default:
+				// The API resends by setting status SENT, which would reopen a paid
+				// or cancelled invoice; refuse anything not confirmed as SENT.
+				return nil, nil, fmt.Errorf("invoice %s has status %q; only SENT invoices can be resent through the API. Resend it from the Payday web app instead", a.ID, inv.Status)
 			}
 			raw, err := d.c.Do(ctx, "PUT", "/invoices/"+pathID(a.ID), nil, map[string]any{"status": "SENT", "sendEmail": true})
 			if err != nil {
@@ -643,26 +649,28 @@ type issueState struct {
 }
 
 func (d *deps) issueDraft(ctx context.Context, a issueDraftArgs) (*mcp.CallToolResult, any, error) {
+	// Fence on a canonical id, so "ABC…" and "abc…" are the same draft.
+	key := strings.ToLower(strings.TrimSpace(a.ID))
 	st := &d.issue
 	st.mu.Lock()
 	if st.busy == nil {
 		st.busy, st.issued = map[string]bool{}, map[string]string{}
 	}
-	if st.busy[a.ID] {
+	if st.busy[key] {
 		st.mu.Unlock()
 		return nil, nil, fmt.Errorf("draft %s is already being issued", a.ID)
 	}
-	if prev, seen := st.issued[a.ID]; seen && (prev != "" || !a.ConfirmNotIssued) {
+	if prev, seen := st.issued[key]; seen && (prev != "" || !a.ConfirmNotIssued) {
 		st.mu.Unlock()
 		if prev != "" {
 			return nil, nil, fmt.Errorf("draft %s was already issued as invoice %s; delete the leftover draft instead of issuing it again", a.ID, prev)
 		}
 		return nil, nil, fmt.Errorf("an earlier attempt to issue draft %s ended with an unknown outcome. Check payday_list_invoices for an issued copy; only if there is none, retry with confirmNotIssued=true", a.ID)
 	}
-	st.busy[a.ID] = true
+	st.busy[key] = true
 	st.mu.Unlock()
-	defer func() { st.mu.Lock(); delete(st.busy, a.ID); st.mu.Unlock() }()
-	record := func(issuedID string) { st.mu.Lock(); st.issued[a.ID] = issuedID; st.mu.Unlock() }
+	defer func() { st.mu.Lock(); delete(st.busy, key); st.mu.Unlock() }()
+	record := func(issuedID string) { st.mu.Lock(); st.issued[key] = issuedID; st.mu.Unlock() }
 
 	inv, err := d.getInvoice(ctx, a.ID)
 	if err != nil {
@@ -694,8 +702,13 @@ func (d *deps) issueDraft(ctx context.Context, a issueDraftArgs) (*mcp.CallToolR
 			"The draft was kept. Do not retry blindly: check payday_list_invoices for an issued copy first. (%w)",
 			a.ID, map[bool]string{true: " and emailed it", false: ""}[a.SendEmail], err)
 	}
-	if issued.ID == "" || issued.ID == a.ID || issued.Status == "" || issued.Status == "DRAFT" {
-		record("")
+	newID := strings.ToLower(issued.ID)
+	if !guid.MatchString(issued.ID) || newID == key || issued.Status != "SENT" {
+		if guid.MatchString(issued.ID) && newID != key {
+			record(issued.ID) // something was created; never issue this draft again
+		} else {
+			record("")
+		}
 		return nil, nil, fmt.Errorf("Payday answered the issue request for draft %s without confirming a new issued invoice (id %q, status %q). "+
 			"The draft was kept. Check payday_list_invoices before doing anything else", a.ID, issued.ID, issued.Status)
 	}
@@ -705,6 +718,12 @@ func (d *deps) issueDraft(ctx context.Context, a issueDraftArgs) (*mcp.CallToolR
 		"status":          issued.Status,
 		"emailed":         a.SendEmail,
 		"note":            "Payday assigns the invoice number a few seconds after issuing; fetch the invoice to see it.",
+	}
+	// Read the new invoice back before removing the draft, so the draft is
+	// only deleted once the replacement demonstrably exists and is issued.
+	if check, err := d.getInvoice(ctx, issued.ID); err != nil || !strings.EqualFold(check.ID, issued.ID) || check.Status != "SENT" {
+		res["warning"] = fmt.Sprintf("invoice %s was issued, but reading it back failed, so draft %s was kept. Check both in Payday, then delete the draft with payday_delete_draft_invoice", issued.ID, a.ID)
+		return result(res)
 	}
 	if _, err := d.c.Do(ctx, "DELETE", "/invoices/"+pathID(a.ID), nil, nil); err != nil {
 		res["warning"] = fmt.Sprintf("invoice issued, but deleting draft %s failed: %v — delete it manually so it is not issued twice", a.ID, err)

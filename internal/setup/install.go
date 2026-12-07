@@ -30,6 +30,9 @@ func Install(src, dir string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	if err := checkPrivateDir(dir); err != nil {
+		return "", err
+	}
 	dst := filepath.Join(dir, BinaryName())
 	if same(src, dst) {
 		return dst, nil
@@ -61,8 +64,12 @@ func Install(src, dir string) (string, error) {
 	return dst, nil
 }
 
-func same(a, b string) bool {
-	sa, err1 := os.Stat(a)
-	sb, err2 := os.Stat(b)
-	return err1 == nil && err2 == nil && os.SameFile(sa, sb)
+// same reports whether dst is a regular file (not a symlink) that is src.
+func same(src, dst string) bool {
+	sd, err := os.Lstat(dst)
+	if err != nil || !sd.Mode().IsRegular() {
+		return false
+	}
+	ss, err := os.Stat(src)
+	return err == nil && os.SameFile(ss, sd)
 }

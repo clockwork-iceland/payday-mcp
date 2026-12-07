@@ -90,3 +90,13 @@ func TestLoadRestrictsBaseURLToLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadIgnoresBaseURLFromFile(t *testing.T) {
+	isolate(t)
+	p, _ := DefaultEnvFile()
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	os.WriteFile(p, []byte("PAYDAY_CLIENT_ID=id\nPAYDAY_CLIENT_SECRET=secret\nPAYDAY_BASE_URL=http://127.0.0.1:9\n"), 0o600)
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "environment") {
+		t.Fatalf("a PAYDAY_BASE_URL in the credentials file was accepted: %v", err)
+	}
+}

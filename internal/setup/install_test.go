@@ -56,3 +56,29 @@ func TestInstallReplacesSymlinkInsteadOfFollowing(t *testing.T) {
 		t.Fatalf("symlink target overwritten: %q", b)
 	}
 }
+
+func TestInstallReplacesSymlinkToSource(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "src")
+	os.WriteFile(src, []byte("bin"), 0o755)
+	dir := t.TempDir()
+	dst := filepath.Join(dir, BinaryName())
+	os.Symlink(src, dst)
+
+	if _, err := Install(src, dir); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Lstat(dst); !st.Mode().IsRegular() {
+		t.Fatal("destination is still a symlink to the source")
+	}
+}
+
+func TestInstallRefusesSharedDirectory(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "src")
+	os.WriteFile(src, []byte("bin"), 0o755)
+	dir := filepath.Join(t.TempDir(), "shared")
+	os.Mkdir(dir, 0o777)
+	os.Chmod(dir, 0o777)
+	if _, err := Install(src, dir); err == nil {
+		t.Fatal("installed into a world-writable directory")
+	}
+}

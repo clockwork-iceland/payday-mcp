@@ -186,9 +186,10 @@ const eurDraft = `{"id":"draft1","status":"DRAFT","number":null,"customer":{"id"
 
 func TestIssueDraftRecreatesThenDeletes(t *testing.T) {
 	fake := &fakePayday{routes: map[string]string{
-		"GET /invoices/draft1":    eurDraft,
-		"POST /invoices":          `{"id":"issued1","status":"SENT","number":null}`,
-		"DELETE /invoices/draft1": "",
+		"GET /invoices/draft1": eurDraft,
+		"POST /invoices":       `{"id":"22222222-2222-4222-8222-000000000001","status":"SENT","number":null}`,
+		"GET /invoices/22222222-2222-4222-8222-000000000001": `{"id":"22222222-2222-4222-8222-000000000001","status":"SENT"}`,
+		"DELETE /invoices/draft1":                            "",
 	}}
 	cs := connect(t, fake, Options{})
 	out, isErr := callTool(t, cs, "payday_issue_draft_invoice", map[string]any{"id": "draft1", "sendEmail": true})
@@ -216,7 +217,7 @@ func TestIssueDraftRecreatesThenDeletes(t *testing.T) {
 	if len(fake.find("DELETE", "/invoices/draft1")) != 1 {
 		t.Error("draft not deleted")
 	}
-	if !strings.Contains(out, "issued1") {
+	if !strings.Contains(out, "22222222-2222-4222-8222-000000000001") {
 		t.Errorf("result missing new id: %s", out)
 	}
 }

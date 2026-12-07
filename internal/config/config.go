@@ -75,7 +75,10 @@ func Load() (*Config, error) {
 	default:
 		return nil, fmt.Errorf("PAYDAY_ENV must be production or test, got %q", cfg.Env)
 	}
-	if u := get("PAYDAY_BASE_URL"); u != "" {
+	if _, inFile := file["PAYDAY_BASE_URL"]; inFile {
+		return nil, fmt.Errorf("PAYDAY_BASE_URL is only read from the environment, not from %s; remove it from that file", path)
+	}
+	if u := os.Getenv("PAYDAY_BASE_URL"); u != "" {
 		if !isLoopbackURL(u) {
 			return nil, fmt.Errorf("PAYDAY_BASE_URL may only point at localhost (for testing against a mock server); use PAYDAY_ENV to choose production or the sandbox")
 		}

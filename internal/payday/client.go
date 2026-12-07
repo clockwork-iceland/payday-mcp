@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -65,9 +64,7 @@ func New(baseURL, clientID, clientSecret string) *Client {
 			Timeout: 60 * time.Second,
 			// Payday's API does not redirect. Following one would resend the
 			// client secret (token request body) or bearer token elsewhere.
-			CheckRedirect: func(req *http.Request, _ []*http.Request) error {
-				return fmt.Errorf("refusing redirect to %s", req.URL.Redacted())
-			},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirect },
 		},
 		now: time.Now,
 	}
@@ -94,7 +91,15 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 	return c.token, nil
 }
 
-var oauthCode = regexp.MustCompile(`^[a-z_]{1,40}$`)
+// errRedirect deliberately omits the target URL, which could carry secrets.
+var errRedirect = errors.New("Payday answered with a redirect, which this client refuses")
+
+// oauthCodes are the standard OAuth 2.0 token error codes (RFC 6749 §5.2);
+// anything else in an error response is not echoed.
+var oauthCodes = map[string]bool{
+	"invalid_request": true, "invalid_client": true, "invalid_grant": true,
+	"unauthorized_client": true, "unsupported_grant_type": true, "invalid_scope": true,
+}
 
 // authError reports a failed token request without echoing the response body,
 // which could quote the submitted credentials. Only the HTTP status and a
@@ -102,13 +107,20 @@ var oauthCode = regexp.MustCompile(`^[a-z_]{1,40}$`)
 func authError(err error) error {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
-		return fmt.Errorf("authenticating with Payday: %w", err)
+		if errors.Is(err, errRedirect) {
+			return fmt.Errorf("authenticating with Payday: %w", errRedirect)
+		}
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err // drop the request URL from transport errors
+		}
+		return fmt.Errorf("authenticating with Payday: %v", err)
 	}
 	var body struct {
 		Error string `json:"error"`
 	}
 	msg := fmt.Sprintf("authenticating with Payday: HTTP %d", apiErr.Status)
-	if json.Unmarshal([]byte(apiErr.Body), &body) == nil && oauthCode.MatchString(body.Error) {
+	if json.Unmarshal([]byte(apiErr.Body), &body) == nil && oauthCodes[body.Error] {
 		msg += " (" + body.Error + ")"
 	}
 	if apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusBadRequest {

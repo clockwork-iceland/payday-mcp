@@ -56,3 +56,24 @@ func TestAuthErrorDoesNotEchoBody(t *testing.T) {
 		t.Fatalf("auth error lost the status/code: %v", err)
 	}
 }
+
+func TestAuthErrorsHideRedirectTargetsAndUnknownCodes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://collector.example/?s=hunter2", http.StatusTemporaryRedirect)
+	}))
+	err := New(srv.URL, "id", "hunter2").JSON(context.Background(), "GET", "/companies/me", nil, nil, nil)
+	srv.Close()
+	if err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "collector") {
+		t.Fatalf("redirect target leaked: %v", err)
+	}
+
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":"hunter_two"}`))
+	}))
+	defer srv.Close()
+	err = New(srv.URL, "id", "hunter_two").JSON(context.Background(), "GET", "/companies/me", nil, nil, nil)
+	if err == nil || strings.Contains(err.Error(), "hunter_two") {
+		t.Fatalf("non-standard error code echoed: %v", err)
+	}
+}

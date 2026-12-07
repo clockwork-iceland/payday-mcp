@@ -21,7 +21,7 @@ Each holds one binary and declares `os`/`cpu`, so npm installs only the matching
 
 ## One-time setup
 
-1. **npm organisation.** The `clockwork-is` organisation on npmjs.com owns the platform packages. The platform packages are published under it.
+1. **npm organisation.** The platform packages are published under the `clockwork-is` organisation on npmjs.com.
 2. **npm token.** Create a granular access token with read/write access to the `payday-mcp` package and the `@clockwork-is` scope (packages: read and write; organisations: none), and save it as the `NPM_TOKEN` secret in the GitHub repository (Settings → Secrets and variables → Actions). Once the packages exist, you can switch to npm trusted publishing (OIDC) and delete the token.
 3. Optionally, reserve the name now by publishing a placeholder, so nobody else takes `payday-mcp` before the first release.
 

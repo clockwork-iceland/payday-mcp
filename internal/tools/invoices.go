@@ -2,13 +2,17 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/clockwork-iceland/payday-mcp/internal/payday"
 )
 
 // LineInput is one invoice line as given by the caller.
@@ -31,8 +35,11 @@ func (l LineInput) validate(i int) error {
 	if l.Quantity == 0 {
 		return fmt.Errorf("lines[%d]: quantity is required", i)
 	}
-	if l.UnitPriceExcludingVat == nil && l.UnitPriceIncludingVat == nil {
-		return fmt.Errorf("lines[%d]: give unitPriceExcludingVat or unitPriceIncludingVat", i)
+	if (l.UnitPriceExcludingVat == nil) == (l.UnitPriceIncludingVat == nil) {
+		return fmt.Errorf("lines[%d]: give exactly one of unitPriceExcludingVat or unitPriceIncludingVat", i)
+	}
+	if l.DiscountPercentage < 0 || l.DiscountPercentage > 100 {
+		return fmt.Errorf("lines[%d]: discountPercentage must be between 0 and 100", i)
 	}
 	switch l.VatPercentage {
 	case 0, 11, 24:
@@ -90,14 +97,16 @@ type lineDoc struct {
 	ProductID                    *string  `json:"productId"`
 }
 
-func (l lineDoc) input(currency string) LineInput {
-	price := l.UnitPriceExcludingVat
-	if currency != "ISK" && l.ForeignUnitPriceExcludingVat != nil {
-		price = l.ForeignUnitPriceExcludingVat
+// input converts a stored line back to input form. It refuses to guess a
+// price: for non-ISK documents the ISK fields hold a converted amount, so using
+// them (or zero) would silently change what the customer is billed.
+func (l lineDoc) input(currency string) (LineInput, error) {
+	price, field := l.UnitPriceExcludingVat, "unitPriceExcludingVat"
+	if currency != "" && !strings.EqualFold(currency, "ISK") {
+		price, field = l.ForeignUnitPriceExcludingVat, "foreignUnitPriceExcludingVat"
 	}
 	if price == nil {
-		zero := 0.0
-		price = &zero
+		return LineInput{}, fmt.Errorf("line %q has no %s in Payday's response; refusing to rebuild it with a guessed price", l.Description, field)
 	}
 	in := LineInput{
 		Description:           l.Description,
@@ -115,7 +124,7 @@ func (l lineDoc) input(currency string) LineInput {
 	if l.ProductID != nil {
 		in.ProductID = *l.ProductID
 	}
-	return in
+	return in, nil
 }
 
 type idDoc struct {
@@ -164,7 +173,7 @@ type invoiceSpec struct {
 	Lines                   []LineInput
 }
 
-func specFromDoc(inv invoiceDoc) invoiceSpec {
+func specFromDoc(inv invoiceDoc) (invoiceSpec, error) {
 	sp := invoiceSpec{
 		CustomerID:              inv.Customer.ID,
 		InvoiceDate:             day(inv.InvoiceDate),
@@ -181,9 +190,13 @@ func specFromDoc(inv invoiceDoc) invoiceSpec {
 		sp.PayorID = inv.Payor.ID
 	}
 	for _, l := range inv.Lines {
-		sp.Lines = append(sp.Lines, l.input(inv.CurrencyCode))
+		in, err := l.input(inv.CurrencyCode)
+		if err != nil {
+			return sp, err
+		}
+		sp.Lines = append(sp.Lines, in)
 	}
-	return sp
+	return sp, nil
 }
 
 func (sp invoiceSpec) payload() (map[string]any, error) {
@@ -272,8 +285,9 @@ type updateDraftArgs struct {
 }
 
 type issueDraftArgs struct {
-	ID        string `json:"id" jsonschema:"draft invoice id (GUID)"`
-	SendEmail bool   `json:"sendEmail" jsonschema:"true to email the invoice to the customer's email address(es)"`
+	ID               string `json:"id" jsonschema:"draft invoice id (GUID)"`
+	SendEmail        bool   `json:"sendEmail" jsonschema:"true to email the invoice to the customer's email address(es)"`
+	ConfirmNotIssued bool   `json:"confirmNotIssued,omitempty" jsonschema:"only after an earlier attempt failed with an unknown outcome: set true once the user has checked in Payday (payday_list_invoices) that no issued copy exists"`
 }
 
 type markPaidArgs struct {
@@ -456,7 +470,10 @@ func registerInvoices(s *mcp.Server, d *deps) {
 			if inv.Status != "DRAFT" {
 				return nil, nil, fmt.Errorf("invoice %s has status %s; only drafts can be edited", a.ID, inv.Status)
 			}
-			sp := specFromDoc(inv)
+			sp, err := specFromDoc(inv)
+			if err != nil && a.Lines == nil {
+				return nil, nil, err
+			}
 			for dst, v := range map[*string]string{&sp.CustomerID: a.CustomerID, &sp.InvoiceDate: a.InvoiceDate,
 				&sp.DueDate: a.DueDate, &sp.FinalDueDate: a.FinalDueDate, &sp.Currency: a.Currency} {
 				if v != "" {
@@ -492,38 +509,7 @@ func registerInvoices(s *mcp.Server, d *deps) {
 		"Book a DRAFT invoice (assigning it a number) and optionally email it to the customer. "+
 			"Payday cannot reliably issue a draft in place, so this creates an identical issued invoice and then deletes the draft; the issued invoice has a new id. Requires the user's explicit go-ahead.",
 		func(ctx context.Context, _ *mcp.CallToolRequest, a issueDraftArgs) (*mcp.CallToolResult, any, error) {
-			inv, err := d.getInvoice(ctx, a.ID)
-			if err != nil {
-				return nil, nil, err
-			}
-			if inv.Status != "DRAFT" {
-				return nil, nil, fmt.Errorf("invoice %s has status %s, not DRAFT", a.ID, inv.Status)
-			}
-			body, err := specFromDoc(inv).payload()
-			if err != nil {
-				return nil, nil, fmt.Errorf("rebuilding draft: %w", err)
-			}
-			body["sendEmail"] = a.SendEmail
-			var issued struct {
-				ID     string `json:"id"`
-				Status string `json:"status"`
-				Number *int   `json:"number"`
-			}
-			if err := d.c.JSON(ctx, "POST", "/invoices", nil, body, &issued); err != nil {
-				return nil, nil, fmt.Errorf("issuing invoice (draft %s left untouched): %w", a.ID, err)
-			}
-			res := map[string]any{
-				"issuedInvoiceId": issued.ID,
-				"status":          issued.Status,
-				"emailed":         a.SendEmail,
-				"note":            "Payday assigns the invoice number a few seconds after issuing; fetch the invoice to see it.",
-			}
-			if _, err := d.c.Do(ctx, "DELETE", "/invoices/"+pathID(a.ID), nil, nil); err != nil {
-				res["warning"] = fmt.Sprintf("invoice issued, but deleting draft %s failed: %v — delete it manually so it is not issued twice", a.ID, err)
-			} else {
-				res["deletedDraftId"] = a.ID
-			}
-			return result(res)
+			return d.issueDraft(ctx, a)
 		})
 
 	addWrite(s, d, idempotentUpdate, "payday_mark_invoice_paid", "Mark invoice paid",
@@ -534,6 +520,14 @@ func registerInvoices(s *mcp.Server, d *deps) {
 			}
 			if a.PaymentTypeID == "" {
 				return nil, nil, fmt.Errorf("paymentTypeId is required (see payday_list_payment_types)")
+			}
+			inv, err := d.getInvoice(ctx, a.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			switch inv.Status {
+			case "DRAFT", "PAID", "CANCELLED", "CREDIT":
+				return nil, nil, fmt.Errorf("invoice %s has status %s; only issued, unpaid invoices can be marked paid", a.ID, inv.Status)
 			}
 			raw, err := d.c.Do(ctx, "PUT", "/invoices/"+pathID(a.ID), nil, map[string]any{
 				"status": "PAID", "paidDate": a.PaidDate, "paymentType": a.PaymentTypeID,
@@ -551,8 +545,12 @@ func registerInvoices(s *mcp.Server, d *deps) {
 			if err != nil {
 				return nil, nil, err
 			}
-			if inv.Status == "DRAFT" {
+			switch inv.Status {
+			case "DRAFT":
 				return nil, nil, fmt.Errorf("invoice %s is a draft; use payday_issue_draft_invoice with sendEmail=true", a.ID)
+			case "PAID", "CANCELLED", "CREDIT":
+				// The API resends by setting status SENT, which would reopen it.
+				return nil, nil, fmt.Errorf("invoice %s has status %s; resending it through the API would change that status. Resend it from the Payday web app instead", a.ID, inv.Status)
 			}
 			raw, err := d.c.Do(ctx, "PUT", "/invoices/"+pathID(a.ID), nil, map[string]any{"status": "SENT", "sendEmail": true})
 			if err != nil {
@@ -633,4 +631,99 @@ func savePDF(dir, name string, data []byte) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// issueState remembers, for this server process, drafts whose issuance
+// succeeded or ended with an unknown outcome, so a retry cannot silently create
+// a second booked (and possibly emailed) invoice.
+type issueState struct {
+	mu     sync.Mutex
+	busy   map[string]bool   // draft id → an issue call is in flight
+	issued map[string]string // draft id → issued invoice id, or "" if the outcome is unknown
+}
+
+func (d *deps) issueDraft(ctx context.Context, a issueDraftArgs) (*mcp.CallToolResult, any, error) {
+	st := &d.issue
+	st.mu.Lock()
+	if st.busy == nil {
+		st.busy, st.issued = map[string]bool{}, map[string]string{}
+	}
+	if st.busy[a.ID] {
+		st.mu.Unlock()
+		return nil, nil, fmt.Errorf("draft %s is already being issued", a.ID)
+	}
+	if prev, seen := st.issued[a.ID]; seen && (prev != "" || !a.ConfirmNotIssued) {
+		st.mu.Unlock()
+		if prev != "" {
+			return nil, nil, fmt.Errorf("draft %s was already issued as invoice %s; delete the leftover draft instead of issuing it again", a.ID, prev)
+		}
+		return nil, nil, fmt.Errorf("an earlier attempt to issue draft %s ended with an unknown outcome. Check payday_list_invoices for an issued copy; only if there is none, retry with confirmNotIssued=true", a.ID)
+	}
+	st.busy[a.ID] = true
+	st.mu.Unlock()
+	defer func() { st.mu.Lock(); delete(st.busy, a.ID); st.mu.Unlock() }()
+	record := func(issuedID string) { st.mu.Lock(); st.issued[a.ID] = issuedID; st.mu.Unlock() }
+
+	inv, err := d.getInvoice(ctx, a.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if inv.Status != "DRAFT" {
+		return nil, nil, fmt.Errorf("invoice %s has status %s, not DRAFT", a.ID, inv.Status)
+	}
+	sp, err := specFromDoc(inv)
+	if err != nil {
+		return nil, nil, fmt.Errorf("rebuilding draft: %w", err)
+	}
+	body, err := sp.payload()
+	if err != nil {
+		return nil, nil, fmt.Errorf("rebuilding draft: %w", err)
+	}
+	body["sendEmail"] = a.SendEmail
+	var issued struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	// JSONOnce: no 401 replay and no redirects, so one call is at most one POST.
+	if err := d.c.JSONOnce(ctx, "POST", "/invoices", nil, body, &issued); err != nil {
+		if rejected(err) {
+			return nil, nil, fmt.Errorf("Payday rejected issuing draft %s; nothing was created and the draft was kept: %w", a.ID, err)
+		}
+		record("")
+		return nil, nil, fmt.Errorf("issuing draft %s failed and the outcome is unknown: Payday may or may not have created the invoice%s. "+
+			"The draft was kept. Do not retry blindly: check payday_list_invoices for an issued copy first. (%w)",
+			a.ID, map[bool]string{true: " and emailed it", false: ""}[a.SendEmail], err)
+	}
+	if issued.ID == "" || issued.ID == a.ID || issued.Status == "" || issued.Status == "DRAFT" {
+		record("")
+		return nil, nil, fmt.Errorf("Payday answered the issue request for draft %s without confirming a new issued invoice (id %q, status %q). "+
+			"The draft was kept. Check payday_list_invoices before doing anything else", a.ID, issued.ID, issued.Status)
+	}
+	record(issued.ID)
+	res := map[string]any{
+		"issuedInvoiceId": issued.ID,
+		"status":          issued.Status,
+		"emailed":         a.SendEmail,
+		"note":            "Payday assigns the invoice number a few seconds after issuing; fetch the invoice to see it.",
+	}
+	if _, err := d.c.Do(ctx, "DELETE", "/invoices/"+pathID(a.ID), nil, nil); err != nil {
+		res["warning"] = fmt.Sprintf("invoice issued, but deleting draft %s failed: %v — delete it manually so it is not issued twice", a.ID, err)
+	} else {
+		res["deletedDraftId"] = a.ID
+	}
+	return result(res)
+}
+
+// rejected reports whether Payday definitely refused a write (so nothing was
+// created), as opposed to a server error, timeout or lost response.
+func rejected(err error) bool {
+	var apiErr *payday.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	switch apiErr.Status {
+	case 400, 401, 403, 404, 405, 415, 422:
+		return true
+	}
+	return false
 }

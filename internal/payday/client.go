@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -59,8 +61,15 @@ func New(baseURL, clientID, clientSecret string) *Client {
 		BaseURL:      strings.TrimRight(baseURL, "/"),
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
-		HTTP:         &http.Client{Timeout: 60 * time.Second},
-		now:          time.Now,
+		HTTP: &http.Client{
+			Timeout: 60 * time.Second,
+			// Payday's API does not redirect. Following one would resend the
+			// client secret (token request body) or bearer token elsewhere.
+			CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+				return fmt.Errorf("refusing redirect to %s", req.URL.Redacted())
+			},
+		},
+		now: time.Now,
 	}
 }
 
@@ -73,7 +82,7 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 	body := map[string]string{"clientId": c.ClientID, "clientSecret": c.ClientSecret}
 	raw, err := c.send(ctx, http.MethodPost, "/auth/token", nil, body, "")
 	if err != nil {
-		return "", fmt.Errorf("authenticating with Payday: %w", err)
+		return "", authError(err)
 	}
 	var tok struct {
 		AccessToken string `json:"accessToken"`
@@ -83,6 +92,29 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 	}
 	c.token, c.expires = tok.AccessToken, c.now().Add(tokenTTL)
 	return c.token, nil
+}
+
+var oauthCode = regexp.MustCompile(`^[a-z_]{1,40}$`)
+
+// authError reports a failed token request without echoing the response body,
+// which could quote the submitted credentials. Only the HTTP status and a
+// standard OAuth error code (e.g. invalid_client) are kept.
+func authError(err error) error {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return fmt.Errorf("authenticating with Payday: %w", err)
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	msg := fmt.Sprintf("authenticating with Payday: HTTP %d", apiErr.Status)
+	if json.Unmarshal([]byte(apiErr.Body), &body) == nil && oauthCode.MatchString(body.Error) {
+		msg += " (" + body.Error + ")"
+	}
+	if apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusBadRequest {
+		msg += ": check the client ID and secret"
+	}
+	return errors.New(msg)
 }
 
 func (c *Client) invalidateToken() {
@@ -134,6 +166,9 @@ func (c *Client) JSONOnce(ctx context.Context, method, path string, query url.Va
 	h.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 	raw, err := c.sendUsing(ctx, method, path, query, body, tok, &h)
 	if err != nil {
+		if apiErr, ok := err.(*APIError); ok && apiErr.Status == http.StatusUnauthorized {
+			c.invalidateToken() // not replayed, but the caller's next attempt gets a fresh token
+		}
 		return err
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {

@@ -4,6 +4,8 @@ package config
 import (
 	"bufio"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +42,7 @@ func DefaultEnvFile() (string, error) {
 //	PAYDAY_CLIENT_ID      OAuth client id (TEST_PAYDAY_CLIENT_ID is preferred when PAYDAY_ENV=test)
 //	PAYDAY_CLIENT_SECRET  OAuth client secret (TEST_PAYDAY_CLIENT_SECRET likewise)
 //	PAYDAY_READ_ONLY      true to expose only read tools
-//	PAYDAY_BASE_URL       override the API URL
+//	PAYDAY_BASE_URL       override the API URL with a localhost mock (testing only)
 func Load() (*Config, error) {
 	file := map[string]string{}
 	path, explicit := os.LookupEnv("PAYDAY_ENV_FILE")
@@ -74,6 +76,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("PAYDAY_ENV must be production or test, got %q", cfg.Env)
 	}
 	if u := get("PAYDAY_BASE_URL"); u != "" {
+		if !isLoopbackURL(u) {
+			return nil, fmt.Errorf("PAYDAY_BASE_URL may only point at localhost (for testing against a mock server); use PAYDAY_ENV to choose production or the sandbox")
+		}
 		cfg.BaseURL = u
 	}
 	switch strings.ToLower(get("PAYDAY_READ_ONLY")) {
@@ -84,6 +89,21 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("missing Payday credentials: run `payday-mcp setup`, or set PAYDAY_CLIENT_ID and PAYDAY_CLIENT_SECRET (Payday → Company settings → API)")
 	}
 	return cfg, nil
+}
+
+// isLoopbackURL reports whether u is an http(s) URL on localhost or a loopback
+// IP. Anything else could send the credentials to a third party.
+func isLoopbackURL(u string) bool {
+	p, err := url.Parse(u)
+	if err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.User != nil {
+		return false
+	}
+	host := p.Hostname()
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func first(vals ...string) string {

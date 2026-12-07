@@ -25,8 +25,9 @@ type Options struct {
 }
 
 type deps struct {
-	c    *payday.Client
-	opts Options
+	c     *payday.Client
+	opts  Options
+	issue issueState
 }
 
 const Instructions = `Payday (payday.is) is an Icelandic accounting and invoicing system. These tools act on the user's real books.

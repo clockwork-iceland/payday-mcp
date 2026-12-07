@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,11 @@ func (f *fakePayday) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if resp == "" {
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if strings.HasPrefix(resp, "HTTP 5") { // e.g. "HTTP 502": a server error with no body
+		code, _ := strconv.Atoi(strings.TrimPrefix(resp, "HTTP "))
+		w.WriteHeader(code)
 		return
 	}
 	w.Write([]byte(resp))

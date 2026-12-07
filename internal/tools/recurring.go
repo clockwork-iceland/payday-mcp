@@ -112,7 +112,11 @@ func recurringPayload(cur recurringDoc, f RecurringFields) (map[string]any, erro
 	lines := f.Lines
 	if lines == nil {
 		for _, l := range cur.Lines {
-			lines = append(lines, l.input(cur.CurrencyCode))
+			in, err := l.input(cur.CurrencyCode)
+			if err != nil {
+				return nil, err
+			}
+			lines = append(lines, in)
 		}
 	}
 	linesBody, err := linesPayload(lines)
@@ -131,9 +135,9 @@ func recurringPayload(cur recurringDoc, f RecurringFields) (map[string]any, erro
 		"numberOfOccurrencesLeft": occurrences,
 		"nextInvoiceDate":         next,
 		"dueDateDaysAfter":        due,
-		"dueDateType":             "DAYSLATER",
+		"dueDateType":             orDefault(cur.DueDateType, "DAYSLATER"),
 		"finalDueDateDaysAfter":   finalDue,
-		"finalDueDateType":        "DAYSLATER",
+		"finalDueDateType":        orDefault(cur.FinalDueDateType, "DAYSLATER"),
 		"reference":               ref,
 		"description":             desc,
 		"sendEmail":               pick(cur.SendEmail, f.SendEmail),
@@ -217,4 +221,11 @@ func registerRecurring(s *mcp.Server, d *deps) {
 			}
 			return textResult("Deleted recurring invoice %s", a.ID)
 		})
+}
+
+func orDefault(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
 }

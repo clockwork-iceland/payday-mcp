@@ -68,3 +68,25 @@ func TestLoadMissingCredentialsMentionsSetup(t *testing.T) {
 		t.Fatalf("error %q does not mention %q", err, want)
 	}
 }
+
+func TestLoadRestrictsBaseURLToLoopback(t *testing.T) {
+	for u, ok := range map[string]bool{
+		"http://127.0.0.1:8080":    true,
+		"http://localhost:1234":    true,
+		"http://[::1]:9":           true,
+		"https://api.payday.is":    false,
+		"https://attacker.example": false,
+		"http://localhost.evil.io": false,
+		"http://user@127.0.0.1":    false,
+		"file:///etc/passwd":       false,
+	} {
+		isolate(t)
+		t.Setenv("PAYDAY_CLIENT_ID", "id")
+		t.Setenv("PAYDAY_CLIENT_SECRET", "secret")
+		t.Setenv("PAYDAY_BASE_URL", u)
+		_, err := Load()
+		if ok != (err == nil) {
+			t.Errorf("%s: accepted=%v, want %v (%v)", u, err == nil, ok, err)
+		}
+	}
+}

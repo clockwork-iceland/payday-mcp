@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/SGudbrandsson/payday-mcp/internal/payday"
+	"github.com/clockwork-iceland/payday-mcp/internal/payday"
 )
 
 type Config struct {

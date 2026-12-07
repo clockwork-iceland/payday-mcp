@@ -28,13 +28,13 @@ With it, your assistant can look up customers and invoices, draft and issue invo
 Requires Go 1.27 or newer.
 
 ```sh
-go install github.com/SGudbrandsson/payday-mcp/cmd/payday-mcp@latest
+go install github.com/clockwork-iceland/payday-mcp/cmd/payday-mcp@latest
 ```
 
 This puts `payday-mcp` in `$(go env GOPATH)/bin`, usually `~/go/bin`. Or build from source:
 
 ```sh
-git clone https://github.com/SGudbrandsson/payday-mcp.git
+git clone https://github.com/clockwork-iceland/payday-mcp.git
 cd payday-mcp
 go build -o bin/payday-mcp ./cmd/payday-mcp
 ```
@@ -199,3 +199,7 @@ docs/                guarded workflow docs and generated JSON schemas
 ```
 
 Never commit `.env.local` or real customer data. Use the sandbox and made-up names in tests.
+
+## License
+
+[MIT](LICENSE)

@@ -9,9 +9,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/SGudbrandsson/payday-mcp/internal/config"
-	"github.com/SGudbrandsson/payday-mcp/internal/payday"
-	"github.com/SGudbrandsson/payday-mcp/internal/tools"
+	"github.com/clockwork-iceland/payday-mcp/internal/config"
+	"github.com/clockwork-iceland/payday-mcp/internal/payday"
+	"github.com/clockwork-iceland/payday-mcp/internal/tools"
 )
 
 var version = "dev"

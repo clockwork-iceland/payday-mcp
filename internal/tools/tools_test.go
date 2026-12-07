@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/SGudbrandsson/payday-mcp/internal/payday"
+	"github.com/clockwork-iceland/payday-mcp/internal/payday"
 )
 
 type call struct {

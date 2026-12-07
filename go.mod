@@ -1,4 +1,4 @@
-module github.com/SGudbrandsson/payday-mcp
+module github.com/clockwork-iceland/payday-mcp
 
 go 1.27.1
 

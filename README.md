@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant (Claude Code, Claude Desktop, Cursor, or any MCP client) work with [Payday.is](https://payday.is), the Icelandic invoicing and accounting service.
 
-With it, your assistant can look up customers and invoices, draft and issue invoices, set up recurring billing, download invoice PDFs and record payments, with you approving each step.
+With it, your assistant can look up customers and invoices, draft and issue invoices, set up recurring billing, download invoice PDFs and record payments. Your AI client asks you before each write, as long as you keep its permission prompts on (see [Safety](#safety-design)).
 
 - Single static Go binary, stdio transport, no runtime dependencies
 - **Draft-first** invoicing: the assistant drafts, you review the PDF, then it issues
@@ -26,11 +26,13 @@ With it, your assistant can look up customers and invoices, draft and issue invo
 
 Pick one. All give you the same `payday-mcp` program.
 
-**npx (easiest, needs Node.js 18+).** Nothing to install up front; npx downloads the right binary for your OS on first use:
+**npx (easiest, needs Node.js 18+).** Nothing to install up front. Run setup (see [Quick start](#quick-start)) and it copies the right binary for your OS to a private folder and registers that copy:
 
 ```sh
-npx -y payday-mcp --version
+npx -y payday-mcp setup
 ```
+
+Run npx from your home folder, not from inside a project: in a project folder, npx prefers a `payday-mcp` that the project itself provides.
 
 **Prebuilt binary.** Download the archive for your OS and CPU from [GitHub Releases](https://github.com/clockwork-iceland/payday-mcp/releases/latest) (Linux, macOS and Windows; amd64 and arm64), unpack it, and put `payday-mcp` somewhere on your `PATH`. Verify downloads against `checksums.txt`. On macOS, if Gatekeeper blocks the unsigned binary, run `xattr -d com.apple.quarantine payday-mcp`.
 
@@ -44,11 +46,11 @@ This puts `payday-mcp` in `~/go/bin`; add that to your `PATH` or use the full pa
 
 ## Quick start
 
-Three steps: get credentials, run setup once, register with your AI client. The commands below use npx; with a downloaded binary, run `payday-mcp setup` instead of `npx -y payday-mcp setup`.
+Three steps: get credentials, run setup once, register with your AI client. The commands below use npx; with a downloaded binary, run `payday-mcp setup` instead.
 
 **1. Get Payday API credentials.** Log in to Payday as a company administrator, go to **Company settings → API**, create an API app and keep its **client ID** and **client secret** at hand. Treat the secret like a password: it gives full API access to your company's books.
 
-**2. Run setup** in a terminal:
+**2. Run setup** in a terminal, from your home folder:
 
 ```sh
 npx -y payday-mcp setup
@@ -64,15 +66,19 @@ It asks for the client ID and secret (the secret is not shown as you type), chec
 
 If Payday rejects the credentials, nothing is saved. Running setup again replaces them.
 
-**3. Register the server.** Setup prints the exact line to use, for example:
+Run through npx, setup also installs the program next to that file (e.g. `~/.config/payday-mcp/bin/payday-mcp`).
+
+**3. Register the server.** Setup prints the exact line to use, with the full path to the program, for example:
 
 ```sh
-claude mcp add payday --scope user -- npx -y payday-mcp
+claude mcp add payday --scope user -- /home/you/.config/payday-mcp/bin/payday-mcp
 ```
 
-(With a downloaded binary it prints that binary's full path instead of `npx -y payday-mcp`.)
+Your AI client then always starts that exact file. Registering `npx -y payday-mcp` instead would be risky: clients start servers inside whatever project you have open, and a malicious project could provide its own `payday-mcp` that npx would run with your credentials.
 
 No secrets go into your AI client's config, and you never paste them into a chat. Restart the client, then ask it something like "Which Payday invoices are unpaid?"
+
+**Updating:** run `npx -y payday-mcp@latest install` (or, with a downloaded binary, replace the file), then restart your AI client.
 
 ### Why not log in from inside the AI client?
 
@@ -84,7 +90,7 @@ To experiment safely, also set up the Payday sandbox (a separate system at `api.
 
 ```sh
 npx -y payday-mcp setup --test
-claude mcp add payday-test --scope user -e PAYDAY_ENV=test -- npx -y payday-mcp
+claude mcp add payday-test --scope user -e PAYDAY_ENV=test -- /home/you/.config/payday-mcp/bin/payday-mcp
 ```
 
 Both sets of credentials live in the same file. A good setup is a `payday-test` registration for trying things and a `payday` one for real work, read-only at first (`-e PAYDAY_READ_ONLY=true`).
@@ -96,18 +102,16 @@ Edit `claude_desktop_config.json` (Settings → Developer → Edit Config) and a
 ```json
 {
   "mcpServers": {
-    "payday": { "command": "npx", "args": ["-y", "payday-mcp"] }
+    "payday": { "command": "/Users/you/Library/Application Support/payday-mcp/bin/payday-mcp" }
   }
 }
 ```
-
-With a downloaded binary, use `"command": "/full/path/to/payday-mcp"` and no `args`.
 
 For the sandbox, add `"env": { "PAYDAY_ENV": "test" }`.
 
 ### Other clients
 
-Any MCP client that can launch a stdio server works: point it at `npx -y payday-mcp` or the `payday-mcp` binary. The server logs to stderr; stdout carries the MCP protocol.
+Any MCP client that can launch a stdio server works: point it at the full path of the `payday-mcp` program. The server logs to stderr; stdout carries the MCP protocol.
 
 ## Configuration reference
 
@@ -121,7 +125,7 @@ Instead of the setup file, you can pass everything as environment variables, for
 | `PAYDAY_READ_ONLY` | `true` to expose only read tools |
 | `PAYDAY_PDF_DIR` | Where downloaded invoice PDFs are saved (default: `payday-mcp` in your user cache dir, e.g. `~/.cache/payday-mcp`; created mode 0700, files 0600) |
 | `PAYDAY_ENV_FILE` | Credentials file to read instead of the default one above (format: [`.env.example`](.env.example)) |
-| `PAYDAY_BASE_URL` | Override the API URL (testing only) |
+| `PAYDAY_BASE_URL` | Point at a mock server on `localhost` (development only; other hosts are refused) |
 | `PAYDAY_WORKFLOW_DIR` | Opt into the experimental [guarded invoice workflow](docs/guarded-workflow.md). Leave unset. |
 
 The server never reads a `.env` file from the folder it is started in. MCP clients start it inside whatever project you have open, and a file planted there could redirect your credentials to another server.
@@ -154,16 +158,27 @@ The server never reads a `.env` file from the folder it is started in. MCP clien
 | `payday_cancel_invoice` | Cancel an issued invoice |
 | `payday_create_recurring_invoice`, `payday_update_recurring_invoice`, `payday_delete_recurring_invoice` | Manage recurring billing |
 
-Write tools carry MCP annotations (destructive, idempotent) so clients can prompt for confirmation, but annotations and assistant instructions are advisory, not a security boundary. If you need a hard guarantee, use `PAYDAY_READ_ONLY=true`.
+Write tools carry MCP annotations (destructive, idempotent) so clients can prompt for confirmation.
 
 ## Safety design
 
-- **Draft first.** `payday_create_invoice` creates a draft unless told otherwise. The intended flow is: draft → `payday_download_invoice_pdf` → you review → `payday_issue_draft_invoice`.
-- **No status-flip sending.** Changing a draft's status to `SENT` through the API can make Payday settle the invoice as *paid* (observed in the sandbox). `payday_issue_draft_invoice` instead creates an identical issued invoice and then deletes the draft. If issuing fails, the draft is left untouched.
+**Your AI client's permission prompts are the real safety gate.** The server cannot tell whether you or the assistant asked for a write. Text inside your Payday data, such as a customer name or invoice description, could try to talk the assistant into issuing, emailing or marking invoices paid. So:
+
+- Keep write tools on "ask before running" in your client. Don't auto-approve `payday_*` writes.
+- Read each write the client shows you (amounts, customer, `sendEmail`) before approving.
+- Use `PAYDAY_READ_ONLY=true` when you only need answers. It removes every write tool from the server.
+
+On top of that, the server itself:
+
+- **Drafts first.** `payday_create_invoice` creates a draft unless told otherwise. The intended flow is: draft → `payday_download_invoice_pdf` → you review → `payday_issue_draft_invoice`. Issuing uses the draft as it is at that moment; if someone may edit it in Payday after you reviewed it, check the PDF again.
+- **Avoids status-flip sending.** Changing a draft's status to `SENT` through the API can make Payday settle the invoice as *paid* (observed in the sandbox). `payday_issue_draft_invoice` instead creates an identical issued invoice and deletes the draft only once Payday confirms the new one.
+- **Fences duplicate issuing.** If an issue attempt ends with an unknown outcome (server error, timeout), the server refuses to try again until you have checked Payday and confirm that no copy was created. It also refuses to issue a draft it has already issued.
+- **Refuses status-breaking edits.** Edit and delete only work on drafts; resending and marking paid refuse paid or cancelled invoices.
+- **Validates before the network.** Dates, VAT rates (0/11/24 %), exactly one price per line, discounts of 0–100 %, and the 1024-character description limit are checked before anything reaches Payday. For foreign-currency invoices it never substitutes an ISK price.
 - **Drafts only.** Edit and delete tools refuse issued invoices; cancel those instead.
 - **Validation before the network.** Dates, VAT rates (0/11/24 %), lines and the 1024-character description limit are checked before anything reaches Payday.
-- **Confirmation by instruction.** The server tells the assistant to confirm amounts, recipients and dates with you before any write.
-- **Credentials stay local.** They live in a private file (or your environment), are used only to call Payday, and are never returned by a tool or shown to the assistant.
+- **Asks the assistant to confirm.** The server's instructions tell the assistant to confirm amounts, recipients and dates with you before any write. That helps, but it is not a guarantee.
+- **Keeps credentials local.** They live in a private file (or your environment) and are sent only to Payday's API. Redirects are refused, and authentication errors never echo Payday's response.
 
 For stricter, enforced draft → review → approve issuance there is an experimental [guarded invoice workflow](docs/guarded-workflow.md). It is off by default.
 

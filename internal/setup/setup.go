@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -22,10 +23,6 @@ type Options struct {
 	Path       string // dotenv file to write
 	BaseURL    string // Payday API URL; defaults to production or sandbox
 	Executable string // path to the payday-mcp binary, for printed instructions
-
-	// Command, if set, replaces Executable in printed instructions with a
-	// launcher command line, e.g. ["npx", "-y", "payday-mcp"].
-	Command []string
 
 	// ReadSecret reads one line without echoing it. Nil reads a visible line,
 	// which is what happens when stdin is not a terminal.
@@ -101,44 +98,34 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, opts Options) error {
 	if err := writeEnv(opts.Path, map[string]string{prefix + "CLIENT_ID": id, prefix + "CLIENT_SECRET": secret}); err != nil {
 		return fmt.Errorf("saving credentials: %w", err)
 	}
-	fmt.Fprintf(out, "Saved to %s (readable only by you).\n\n", opts.Path)
-	printNext(out, opts)
+	if runtime.GOOS == "windows" {
+		// Mode bits don't set Windows ACLs; the file inherits its folder's access.
+		fmt.Fprintf(out, "Saved to %s (in your user profile).\n\n", opts.Path)
+	} else {
+		fmt.Fprintf(out, "Saved to %s (readable only by you).\n\n", opts.Path)
+	}
+	PrintRegistration(out, opts.Executable, opts.Test)
 	return nil
 }
 
-func printNext(out io.Writer, opts Options) {
-	cmd := opts.Command
-	if len(cmd) == 0 {
-		exe := opts.Executable
-		if exe == "" {
-			exe = "payday-mcp"
-		}
-		cmd = []string{exe}
+// PrintRegistration prints how to register the server at exe with Claude
+// Code, Claude Desktop and other clients.
+func PrintRegistration(out io.Writer, exe string, test bool) {
+	if exe == "" {
+		exe = "payday-mcp"
 	}
 	name, env, envJSON := "payday", "", ""
-	if opts.Test {
+	if test {
 		name, env, envJSON = "payday-test", " -e PAYDAY_ENV=test", `, "env": { "PAYDAY_ENV": "test" }`
-	}
-	quoted := make([]string, len(cmd))
-	for i, a := range cmd {
-		quoted[i] = quote(a)
-	}
-	argsJSON := ""
-	if len(cmd) > 1 {
-		parts := make([]string, len(cmd)-1)
-		for i, a := range cmd[1:] {
-			parts[i] = fmt.Sprintf("%q", a)
-		}
-		argsJSON = ", \"args\": [" + strings.Join(parts, ", ") + "]"
 	}
 	fmt.Fprintln(out, "Next, register the server with your AI client.")
 	fmt.Fprintln(out, "\nClaude Code:")
-	fmt.Fprintf(out, "  claude mcp add %s --scope user%s -- %s\n", name, env, strings.Join(quoted, " "))
+	fmt.Fprintf(out, "  claude mcp add %s --scope user%s -- %s\n", name, env, quote(exe))
 	fmt.Fprintln(out, "\nClaude Desktop (claude_desktop_config.json, under \"mcpServers\"):")
-	fmt.Fprintf(out, "  %q: { \"command\": %q%s%s }\n", name, cmd[0], argsJSON, envJSON)
+	fmt.Fprintf(out, "  %q: { \"command\": %q%s }\n", name, exe, envJSON)
 	fmt.Fprintln(out, "\nAdd -e PAYDAY_READ_ONLY=true (or \"PAYDAY_READ_ONLY\": \"true\") to start read-only.")
-	if !opts.Test {
-		fmt.Fprintf(out, "To also set up a sandbox: %s setup --test\n", strings.Join(quoted, " "))
+	if !test {
+		fmt.Fprintf(out, "To also set up a sandbox: %s setup --test\n", quote(exe))
 	}
 }
 

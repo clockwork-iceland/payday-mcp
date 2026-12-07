@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Launcher for the payday-mcp Go binary. npm installs exactly one of the
 // optional @clockwork-is/payday-mcp-<os>-<arch> packages, matching this
-// machine; this script finds its binary and runs it with the same stdio, so
-// MCP traffic on stdin/stdout passes straight through.
+// machine; this script finds its binary and runs it with the same stdio.
+// It is meant for `npx -y payday-mcp setup` / `install`; MCP clients should be
+// registered with the absolute path that setup prints, not with npx.
 "use strict";
 
 const { spawn } = require("node:child_process");
@@ -37,7 +38,9 @@ try {
 
 const child = spawn(binary, process.argv.slice(2), {
   stdio: "inherit",
-  env: { ...process.env, PAYDAY_MCP_LAUNCH_COMMAND: "npx -y payday-mcp" },
+  // Tells `setup` to install a private copy and register its absolute path,
+  // rather than `npx -y payday-mcp`, which a project could shadow.
+  env: { ...process.env, PAYDAY_MCP_VIA_NPX: "1" },
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(sig, () => child.kill(sig));

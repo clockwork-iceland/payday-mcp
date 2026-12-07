@@ -111,27 +111,3 @@ func TestSetupRequiresBothValues(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
-
-func TestSetupPrintsLauncherCommand(t *testing.T) {
-	srv := fakePayday(t)
-	var out bytes.Buffer
-	err := Run(context.Background(), strings.NewReader("good-id\ngood-secret\n"), &out, Options{
-		Path: filepath.Join(t.TempDir(), "env"), BaseURL: srv.URL,
-		Executable: "/home/x/.npm/_npx/abc/payday-mcp", Command: []string{"npx", "-y", "payday-mcp"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := out.String()
-	for _, want := range []string{
-		"claude mcp add payday --scope user -- npx -y payday-mcp",
-		`"payday": { "command": "npx", "args": ["-y", "payday-mcp"] }`,
-		"npx -y payday-mcp setup --test",
-	} {
-		if !strings.Contains(s, want) {
-			t.Errorf("output missing %q:\n%s", want, s)
-		}
-	}
-	if strings.Contains(s, "_npx") {
-		t.Errorf("output leaks the npx cache path:\n%s", s)
-	}
-}

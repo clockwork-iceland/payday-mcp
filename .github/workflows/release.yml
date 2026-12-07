@@ -42,8 +42,11 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          for dir in $(node npm/build.mjs --version "$version"); do
+          dirs=$(node npm/build.mjs --version "$version") # fails the step if the build fails
+          test -n "$dirs"
+          for dir in $dirs; do
             name=$(node -p "require('$dir/package.json').name")
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version already published, skipping"

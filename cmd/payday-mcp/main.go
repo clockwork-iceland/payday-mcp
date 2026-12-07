@@ -8,7 +8,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
@@ -26,6 +25,7 @@ const usage = `payday-mcp: an MCP server for Payday.is
 Usage:
   payday-mcp                 run the MCP server on stdio (what your AI client starts)
   payday-mcp setup [--test]  save and check Payday API credentials (--test: sandbox)
+  payday-mcp install         copy this binary to a fixed private location (to update)
   payday-mcp --version
 
 Credentials come from the environment or the file written by setup.
@@ -50,16 +50,14 @@ func runSetup(args []string) {
 		}
 		path = p
 	}
-	exe, _ := os.Executable()
-	if p, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = p
+	exe := selfPath()
+	// Run through npx, this binary lives in npx's cache, and registering
+	// `npx -y payday-mcp` would let a project in the client's working directory
+	// substitute its own payday-mcp. Install a private copy and register that.
+	if os.Getenv("PAYDAY_MCP_VIA_NPX") == "1" {
+		exe = installSelf(exe)
 	}
 	opts := setup.Options{Test: *test, Path: path, Executable: exe}
-	// The npm launcher sets this so printed instructions use `npx -y payday-mcp`
-	// instead of the binary's temporary path inside the npx cache.
-	if c := strings.Fields(os.Getenv("PAYDAY_MCP_LAUNCH_COMMAND")); len(c) > 0 {
-		opts.Command = c
-	}
 	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
 		opts.ReadSecret = func() (string, error) {
 			b, err := term.ReadPassword(fd)
@@ -70,6 +68,42 @@ func runSetup(args []string) {
 		fmt.Fprintln(os.Stderr, "\nError:", err)
 		os.Exit(1)
 	}
+}
+
+func runInstall(args []string) {
+	fs := flag.NewFlagSet("install", flag.ExitOnError)
+	fs.Parse(args)
+	exe := installSelf(selfPath())
+	fmt.Printf("Installed %s\n\nIf you have not registered it yet:\n\n", exe)
+	setup.PrintRegistration(os.Stdout, exe, false)
+}
+
+func selfPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cannot locate this executable:", err)
+		os.Exit(1)
+	}
+	if p, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = p
+	}
+	return exe
+}
+
+// installSelf copies exe next to the credentials file, e.g.
+// ~/.config/payday-mcp/bin/payday-mcp, and returns the installed path.
+func installSelf(exe string) string {
+	cfg, err := config.DefaultEnvFile()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "no user config directory: %v\n", err)
+		os.Exit(1)
+	}
+	dst, err := setup.Install(exe, filepath.Join(filepath.Dir(cfg), "bin"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "installing payday-mcp:", err)
+		os.Exit(1)
+	}
+	return dst
 }
 
 func defaultFileHint() string {
@@ -93,6 +127,9 @@ func main() {
 			return
 		case "setup":
 			runSetup(os.Args[2:])
+			return
+		case "install":
+			runInstall(os.Args[2:])
 			return
 		default:
 			fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", os.Args[1], usage)

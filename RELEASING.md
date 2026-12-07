@@ -17,7 +17,7 @@ Pre-release tags (anything with a `-`, e.g. `v0.2.0-rc.1`) get a GitHub Release 
 @clockwork-is/payday-mcp-linux-arm64   @clockwork-is/payday-mcp-darwin-arm64   @clockwork-is/payday-mcp-win32-arm64
 ```
 
-Each holds one binary and declares `os`/`cpu`, so npm installs only the matching one. There is no install script and no download from GitHub at install time, so it works with `--ignore-scripts` and behind proxies that allow the npm registry. The launcher runs the binary with inherited stdio and sets `PAYDAY_MCP_LAUNCH_COMMAND` so `setup` prints `npx -y payday-mcp` rather than a path inside the npx cache.
+Each holds one binary and declares `os`/`cpu`, so npm installs only the matching one. There is no install script and no download from GitHub at install time, so it works with `--ignore-scripts` and behind proxies that allow the npm registry. The launcher runs the binary with inherited stdio and sets `PAYDAY_MCP_VIA_NPX=1`. `setup` then copies the binary to a private folder and registers that absolute path. Registering `npx -y payday-mcp` itself would be unsafe: MCP clients start servers inside the open project, and npx prefers a `payday-mcp` provided by that project.
 
 ## One-time setup
 

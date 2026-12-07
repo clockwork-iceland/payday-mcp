@@ -1,0 +1,134 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "channels": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "required",
+          "status",
+          "evidence"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "customer": {
+      "additionalProperties": false,
+      "properties": {
+        "archived": {
+          "type": "boolean"
+        },
+        "country": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "foreignSsn": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sendElectronicInvoices": {
+          "type": "boolean"
+        },
+        "ssn": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "ssn",
+        "foreignSsn",
+        "country",
+        "email",
+        "archived",
+        "sendElectronicInvoices"
+      ],
+      "type": "object"
+    },
+    "customerHash": {
+      "type": "string"
+    },
+    "draftHash": {
+      "type": "string"
+    },
+    "draftId": {
+      "type": "string"
+    },
+    "inputHash": {
+      "type": "string"
+    },
+    "issuedInvoiceId": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "pdfHash": {
+      "type": "string"
+    },
+    "pdfPath": {
+      "type": "string"
+    },
+    "policyHash": {
+      "type": "string"
+    },
+    "requestId": {
+      "type": "string"
+    },
+    "reviewHash": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "requestId",
+    "inputHash",
+    "policyHash",
+    "customerHash",
+    "state",
+    "complete",
+    "payload",
+    "customer",
+    "channels",
+    "note"
+  ],
+  "type": "object"
+}

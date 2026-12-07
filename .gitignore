@@ -1,0 +1,17 @@
+# Credentials
+.env
+.env.local
+.env.*.local
+
+# Build output
+/bin/
+/payday-mcp
+/dist/
+
+# Invoice PDFs and other local output
+*.pdf
+
+# Tooling
+__pycache__/
+.claude/settings.local.json
+.codeman-uploads/

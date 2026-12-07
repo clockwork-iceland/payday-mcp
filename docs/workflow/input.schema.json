@@ -1,0 +1,116 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "description": "prepare, review, or execute",
+      "type": "string"
+    },
+    "approval": {
+      "description": "execute only: exact ISSUE AND SEND \u003creviewHash\u003e copied from explicit user approval",
+      "type": "string"
+    },
+    "invoice": {
+      "additionalProperties": false,
+      "description": "only for prepare",
+      "properties": {
+        "currency": {
+          "type": "string"
+        },
+        "customerId": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "dueDate": {
+          "type": "string"
+        },
+        "finalDueDate": {
+          "type": "string"
+        },
+        "invoiceDate": {
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "comment": {
+                "description": "small print under the line",
+                "type": "string"
+              },
+              "description": {
+                "description": "line text",
+                "type": "string"
+              },
+              "discountPercentage": {
+                "description": "discount percent (default 0)",
+                "type": "number"
+              },
+              "productId": {
+                "description": "product id (GUID)",
+                "type": "string"
+              },
+              "quantity": {
+                "description": "quantity, e.g. 1 or 7.5 (hours)",
+                "type": "number"
+              },
+              "sku": {
+                "description": "product SKU",
+                "type": "string"
+              },
+              "unitPriceExcludingVat": {
+                "description": "unit price excluding VAT, in the invoice currency",
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "unitPriceIncludingVat": {
+                "description": "unit price including VAT; use instead of unitPriceExcludingVat",
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "vatPercentage": {
+                "description": "VAT percent: 0, 11 or 24",
+                "type": "number"
+              }
+            },
+            "required": [
+              "description",
+              "quantity",
+              "vatPercentage"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "reference": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "customerId",
+        "lines"
+      ],
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "requestId": {
+      "description": "stable unique business request ID; reuse on every retry",
+      "type": "string"
+    }
+  },
+  "required": [
+    "action",
+    "requestId"
+  ],
+  "type": "object"
+}
